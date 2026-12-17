@@ -1,0 +1,85 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Here</title>
+<meta name="description" content="Tu mapa de viajes como una app de vuelos: globo 3D, tarjetas de embarque, ciudades y fechas sin límite de tiempo.">
+<meta name="theme-color" content="#EAF0F7">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Here">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="hero">
+  <div class="topline">
+    <span class="brand"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 16v-2l-8-5V3.5a1.5 1.5 0 0 0-3 0V9l-8 5v2l8-2.5V19l-2 1.5V22l3.5-1 3.5 1v-1.5L13 19v-5.5z"/></svg>HERE</span>
+    <button id="add2" class="round" aria-label="Añadir viaje">+</button>
+  </div>
+  <div class="member" id="stats" aria-live="polite"></div>
+</header>
+
+<section class="mapcard" aria-label="Mapa del mundo">
+  <canvas id="map" role="img" aria-label="Mapa con los países visitados"></canvas>
+  <div class="zoombtns">
+    <button id="mode" aria-label="Cambiar entre globo y plano">Plano</button>
+    <button id="zin" aria-label="Acercar">+</button>
+    <button id="zout" aria-label="Alejar">−</button>
+  </div>
+  <button id="zreset" class="reset" aria-label="Ver todo el mundo">Todo el mundo</button>
+</section>
+<div class="info" id="info">Toca un país o una ciudad del mapa.</div>
+
+<div class="seg" role="tablist">
+  <button role="tab" id="tab-trips" aria-selected="true">Mis vuelos</button>
+  <button role="tab" id="tab-countries" aria-selected="false">Destinos</button>
+</div>
+<main id="list" class="list"></main>
+
+<footer class="foot">
+  <button id="export" class="link">Exportar copia</button>
+  <span>·</span>
+  <button id="import" class="link">Importar copia</button>
+  <input type="file" id="file" accept="application/json" hidden>
+  <p>Tus viajes se guardan solo en este navegador.<br>Exporta una copia de vez en cuando.</p>
+</footer>
+
+<div class="dock"><button class="cta" id="add">+ Añadir viaje</button></div>
+
+<dialog id="dlg" class="sheet">
+  <form id="form" method="dialog" autocomplete="off">
+    <div class="grab"></div>
+    <div class="bar">
+      <button type="button" id="cancel" class="link">Cancelar</button>
+      <h2 id="dlgtitle">Nuevo viaje</h2>
+      <button type="submit" id="save" class="link bold">Guardar</button>
+    </div>
+    <div class="group">
+      <div class="rw">
+        <span class="lb">Destino</span>
+        <div class="search"><input id="q" type="text" placeholder="Ciudad o país" enterkeyhint="search"></div>
+        <div id="chip" class="chip" hidden></div>
+      </div>
+      <ul id="res" class="res" hidden></ul>
+    </div>
+    <div class="group">
+      <div class="rw"><label class="lb" for="from">Salida</label><input id="from" type="date" min="1900-01-01"></div>
+      <div class="rw"><label class="lb" for="to">Regreso</label><input id="to" type="date" min="1900-01-01"></div>
+    </div>
+    <div class="group">
+      <div class="rw"><label class="lb" for="note">Nota</label><input id="note" type="text" maxlength="200" placeholder="Opcional"></div>
+    </div>
+    <p class="err" id="err" role="alert"></p>
+    <button type="button" id="del" class="delete" hidden>Eliminar viaje</button>
+  </form>
+</dialog>
+
+<script src="lib/d3.min.js"></script>
+<script src="lib/topojson-client.min.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
