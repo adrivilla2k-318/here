@@ -1,4 +1,4 @@
-const C='here-v3';
+const C='here-v4';
 const F=['./','index.html','style.css','app.js','lib/d3.min.js','lib/topojson-client.min.js','data/countries.json','data/cities.json','data/iso.json','data/countries110.json','manifest.json','icon.svg','icon-180.png','icon-512.png'];
 self.addEventListener('install',e=>e.waitUntil(caches.open(C).then(c=>c.addAll(F)).then(()=>self.skipWaiting())));
 self.addEventListener('activate',e=>e.waitUntil(caches.keys().then(k=>Promise.all(k.filter(x=>x!==C).map(x=>caches.delete(x)))).then(()=>self.clients.claim())));

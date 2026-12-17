@@ -6,7 +6,7 @@ const norm = s => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().trim(
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
 
 let trips = [], cities = [], cityKeys = [], countryList = [], iso = {};
-let view = 'trips', editingId = null, sel = null, selCountry = null;
+let view = 'trips', editingId = null, selCountry = null;
 let dn; try { dn = new Intl.DisplayNames(['es'], { type: 'region' }); } catch (e) { dn = null; }
 const cname = cc => { try { return (dn && dn.of(cc)) || cc; } catch (e) { return cc; } };
 
@@ -97,10 +97,19 @@ function cityPins() {
   trips.filter(t => t.kind === 'city').forEach(t => { const k = t.name + '|' + t.cc; if (!seen.has(k)) seen.set(k, t); });
   return [...seen.values()];
 }
+function coordsOf(p) {
+  if (!p) return null; if (p.lat != null && p.lon != null) return [p.lon, p.lat];
+  const f = feats50.find(f => f.cc === p.cc); return f ? d3.geoCentroid(f) : null;
+}
+function tripKm(t) { const a = coordsOf(t.orig), b = coordsOf(t); if (!a || !b) return null; return d3.geoDistance(a, b) * 6371 * (t.round ? 2 : 1); }
+const kmFmt = k => Math.round(k).toLocaleString('es') + ' km';
 function routeLines() {
-  const pts = trips.filter(t => t.kind === 'city' && t.from && t.lat != null).sort((a, b) => a.from.localeCompare(b.from));
-  const out = []; for (let i = 1; i < pts.length; i++) { const a = pts[i - 1], b = pts[i]; if (a.name !== b.name || a.cc !== b.cc) out.push([[a.lon, a.lat], [b.lon, b.lat]]); }
+  const seen = new Set(), out = [];
+  trips.forEach(t => { const a = coordsOf(t.orig), b = coordsOf(t); if (!a || !b) return; const k = t.orig.name + t.orig.cc + '>' + t.name + t.cc; if (seen.has(k)) return; seen.add(k); out.push([a, b]); });
   return out;
+}
+function originPins() {
+  const seen = new Map(); trips.forEach(t => { const c = coordsOf(t.orig); if (c) seen.set(t.orig.name + t.orig.cc, c); }); return [...seen.values()];
 }
 let PAL = {};
 function readPal() { const s = getComputedStyle(document.documentElement), g = n => s.getPropertyValue(n).trim(); PAL = { ocean1: g('--ocean1'), ocean2: g('--ocean2'), land: g('--land'), border: g('--border'), visited: g('--visited'), vglow: g('--vglow'), glow: g('--glow'), stars: g('--stars') === '1', route: g('--route'), pin: g('--pin'), grat: g('--grat') }; dirty = true; }
@@ -141,6 +150,11 @@ function draw(ts) {
     ctx.beginPath(); ctx.arc(p[0], p[1], rad + 2.5, 0, 7); ctx.fillStyle = '#fff'; ctx.fill(); ctx.restore();
     ctx.beginPath(); ctx.arc(p[0], p[1], rad, 0, 7); ctx.fillStyle = PAL.pin; ctx.fill();
   });
+  originPins().forEach(c => {
+    if (globe && d3.geoDistance(ctr, c) > Math.PI / 2 - .02) return;
+    const p = proj(c); if (!p) return;
+    ctx.beginPath(); ctx.arc(p[0], p[1], rad * .75, 0, 7); ctx.fillStyle = '#fff'; ctx.fill(); ctx.lineWidth = 2; ctx.strokeStyle = PAL.pin; ctx.stroke();
+  });
 }
 function clickAt(x, y) {
   if (!curProj) return;
@@ -156,8 +170,7 @@ const visitedSet = () => new Set(trips.map(t => t.cc));
 function stats() {
   const c = visitedSet().size;
   const ci = new Set(trips.filter(t => t.kind === 'city').map(t => t.name + t.cc)).size;
-  const pts = trips.filter(t => t.kind === 'city' && t.from && t.lat != null).sort((x, y) => x.from.localeCompare(y.from));
-  let km = 0; for (let i = 1; i < pts.length; i++) km += d3.geoDistance([pts[i - 1].lon, pts[i - 1].lat], [pts[i].lon, pts[i].lat]) * 6371;
+  let km = 0; trips.forEach(t => { km += tripKm(t) || 0; });
   const kmTxt = km >= 1000 ? Math.round(km / 1000) + ' mil' : Math.round(km);
   const TIERS = [[0, 'Turista'], [3, 'Viajero'], [10, 'Aventurero'], [20, 'Explorador'], [40, 'Globetrotter'], [80, 'Leyenda']];
   let ti = 0; TIERS.forEach((t, i) => { if (c >= t[0]) ti = i; });
@@ -196,8 +209,9 @@ function renderList() {
     sortTrips().forEach(t => {
       const y = yearOf(t);
       if (y !== last) { html += `<div class="year">${y === 'Sin fecha' ? 'SIN FECHA' : y}</div>`; last = y; }
-      html += `<button class="pass" data-id="${t.id}"><div class="ribbon"><span>VIAJE ${num[t.id]}</span><span>${(t.from || t.to || '').slice(0, 4) || '----'}</span></div>
-        <div class="route"><div><span class="code">${code3(t.name)}</span><span class="nm">${esc(t.name)}</span></div><div class="flightline">${PLANE}</div><div class="r"><span class="fl">${flag(t.cc)}</span><span class="nm">${t.kind === 'city' ? esc(cname(t.cc)) : 'País completo'}</span></div></div>
+      const tk = tripKm(t), yr4 = (t.from || t.to || '').slice(0, 4) || '----';
+      html += `<button class="pass" data-id="${t.id}"><div class="ribbon"><span>VIAJE ${num[t.id]}${t.round ? ' · IDA Y VUELTA' : ''}</span><span>${flag(t.cc)} ${yr4}</span></div>
+        <div class="route"><div><span class="code">${t.orig ? code3(t.orig.name) : '---'}</span><span class="nm">${t.orig ? esc(t.orig.name) : 'Añade origen'}</span></div><div class="flightline">${PLANE}<em>${tk != null ? kmFmt(tk) : ''}</em></div><div class="r"><span class="code">${code3(t.name)}</span><span class="nm">${esc(t.name)}</span></div></div>
         <div class="perf"></div>
         <div class="stub"><div><small>Salida</small><b>${shortD(t.from)}</b></div><div><small>Regreso</small><b>${shortD(t.to)}</b></div><div><small>Noches</small><b>${nights(t)}</b></div>${bars(t.id)}</div>${t.note ? `<div class="note">${esc(t.note)}</div>` : ''}</button>`;
     });
@@ -240,29 +254,10 @@ function showCity(t) {
 
 // ---------- diálogo ----------
 const dlg = $('#dlg');
-function openDialog(id, preset) {
-  editingId = id; $('#err').textContent = '';
-  const t = id ? trips.find(x => x.id === id) : null;
-  $('#dlgtitle').textContent = t ? 'Editar viaje' : 'Nuevo viaje';
-  $('#del').hidden = !t;
-  setSel(t ? { kind: t.kind, name: t.name, cc: t.cc, lat: t.lat, lon: t.lon } : (preset || null));
-  $('#from').value = t?.from || ''; $('#to').value = t?.to || ''; $('#note').value = t?.note || '';
-  $('#q').value = ''; hideRes();
-  dlg.showModal();
-  if (!sel) $('#q').focus();
-}
-function setSel(s) {
-  sel = s; const chip = $('#chip');
-  if (!s) { chip.hidden = true; $('#q').parentElement.hidden = false; return; }
-  chip.hidden = false; $('#q').parentElement.hidden = true;
-  chip.innerHTML = `<span>${flag(s.cc)} ${esc(s.name)}</span><button type="button" aria-label="Cambiar lugar">✕</button>`;
-  chip.querySelector('button').onclick = () => { setSel(null); $('#q').focus(); };
-}
-function hideRes() { $('#res').hidden = true; $('#res').innerHTML = ''; }
 function search(q) {
   const n = norm(q); if (n.length < 2) return [];
   const out = [];
-  countryList.forEach(c => { if (c.key.startsWith(n) || c.key.split(' ').some(w => w.startsWith(n) && n.length > 2)) out.push({ kind: 'country', name: c.name, cc: c.cc, score: 1e9 }); });
+  countryList.forEach(c => { if (c.key.startsWith(n) || c.key.split(' ').some(w => w.startsWith(n) && n.length > 2)) out.push({ kind: 'country', name: c.name, cc: c.cc }); });
   const cs = [];
   for (let i = 0; i < cities.length; i++) {
     const k = cityKeys[i];
@@ -272,25 +267,58 @@ function search(q) {
   cs.slice(0, 8).forEach(i => { const c = cities[i]; out.push({ kind: 'city', name: c[0], cc: c[1], lat: c[2], lon: c[3] }); });
   return out.slice(0, 9);
 }
-$('#q').addEventListener('input', e => {
-  const r = search(e.target.value), ul = $('#res');
-  if (!r.length) { hideRes(); return; }
-  ul.innerHTML = r.map((x, i) => `<li><button type="button" data-i="${i}"><span>${flag(x.cc)} ${esc(x.name)}</span><small>${x.kind === 'city' ? esc(cname(x.cc)) : 'País'}</small></button></li>`).join('');
-  ul.hidden = false;
-  ul.onclick = ev => { const b = ev.target.closest('button'); if (!b) return; const x = r[+b.dataset.i]; delete x.score; setSel(x); hideRes(); $('#from').focus(); };
-});
+function makePicker(qId, resId, chipId, onPick) {
+  const q = $('#' + qId), res = $('#' + resId), chip = $('#' + chipId); let val = null;
+  const hide = () => { res.hidden = true; res.innerHTML = ''; };
+  const set = s => {
+    val = s;
+    if (!s) { chip.hidden = true; q.parentElement.hidden = false; return; }
+    chip.hidden = false; q.parentElement.hidden = true;
+    chip.innerHTML = `<span>${flag(s.cc)} ${esc(s.name)}</span><button type="button" aria-label="Cambiar lugar">✕</button>`;
+    chip.querySelector('button').onclick = () => { set(null); q.focus(); };
+  };
+  q.addEventListener('input', () => {
+    const r = search(q.value);
+    if (!r.length) { hide(); return; }
+    res.innerHTML = r.map((x, i) => `<li><button type="button" data-i="${i}"><span>${flag(x.cc)} ${esc(x.name)}</span><small>${x.kind === 'city' ? esc(cname(x.cc)) : 'País'}</small></button></li>`).join('');
+    res.hidden = false;
+    res.onclick = ev => { const b = ev.target.closest('button'); if (!b) return; set(r[+b.dataset.i]); q.value = ''; hide(); if (onPick) onPick(); };
+  });
+  return { get: () => val, set, clear() { q.value = ''; hide(); }, focus: () => q.focus() };
+}
+const destP = makePicker('q', 'res', 'chip', () => $('#from').focus());
+const origP = makePicker('qo', 'reso', 'chipo', () => destP.get() ? $('#from').focus() : destP.focus());
+const HOME = 'here-home';
+function loadHome() { try { return JSON.parse(localStorage.getItem(HOME)); } catch (e) { return null; } }
+function saveHome(o) { try { localStorage.setItem(HOME, JSON.stringify(o)); } catch (e) {} }
+const pick = s => s ? { kind: s.kind, name: s.name, cc: s.cc, lat: s.lat, lon: s.lon } : null;
+
+function openDialog(id, preset) {
+  editingId = id; $('#err').textContent = '';
+  const t = id ? trips.find(x => x.id === id) : null;
+  $('#dlgtitle').textContent = t ? 'Editar viaje' : 'Nuevo viaje';
+  $('#del').hidden = !t;
+  destP.set(t ? pick(t) : (preset || null)); destP.clear();
+  origP.set(t ? (t.orig || null) : loadHome()); origP.clear();
+  $('#from').value = t?.from || ''; $('#to').value = t?.to || ''; $('#note').value = t?.note || '';
+  $('#round').checked = t ? !!t.round : true;
+  dlg.showModal();
+  if (!origP.get()) origP.focus(); else if (!destP.get()) destP.focus();
+}
 $('#cancel').onclick = () => dlg.close();
 $('#del').onclick = () => { if (confirm('¿Eliminar este viaje?')) { trips = trips.filter(t => t.id !== editingId); save(); dlg.close(); refresh(); } };
 $('#form').addEventListener('submit', e => {
   e.preventDefault();
-  const from = $('#from').value, to = $('#to').value, err = $('#err');
-  if (!sel) { err.textContent = 'Elige una ciudad o un país de la lista.'; return; }
-  if (from && to && to < from) { err.textContent = 'La fecha final es anterior a la inicial.'; return; }
-  const rec = { id: editingId || uid(), kind: sel.kind, name: sel.name, cc: sel.cc, lat: sel.lat, lon: sel.lon, from, to, note: $('#note').value.trim() };
+  const from = $('#from').value, to = $('#to').value, err = $('#err'), dest = destP.get(), orig = origP.get();
+  if (!dest) { err.textContent = 'Elige el destino de la lista.'; return; }
+  if (!orig) { err.textContent = 'Elige desde dónde sales para calcular los kilómetros.'; return; }
+  if (from && to && to < from) { err.textContent = 'La fecha de regreso es anterior a la de salida.'; return; }
+  const rec = { id: editingId || uid(), ...pick(dest), orig: pick(orig), round: $('#round').checked, from, to, note: $('#note').value.trim() };
   if (editingId) trips = trips.map(t => t.id === editingId ? rec : t); else trips.push(rec);
-  save(); dlg.close(); selCountry = sel.cc; refresh(); if (sel.lon != null) flyTo(sel.lon, sel.lat);
-  const n = trips.filter(t => t.cc === sel.cc).length;
-  setInfo(`Guardado: <strong>${esc(sel.name)}</strong> · ${esc(cname(sel.cc))} (${n} ${n === 1 ? 'viaje' : 'viajes'})`);
+  saveHome(pick(orig)); save(); dlg.close(); selCountry = dest.cc; refresh();
+  const c = coordsOf(dest); if (c) flyTo(c[0], c[1]);
+  const k = tripKm(rec);
+  setInfo(`Guardado: <strong>${esc(orig.name)} → ${esc(dest.name)}</strong>${k != null ? ' · ' + kmFmt(k) : ''}`);
 });
 dlg.addEventListener('click', e => { if (e.target === dlg) dlg.close(); });
 
@@ -316,7 +344,7 @@ $('#file').onchange = async e => {
   try {
     const d = JSON.parse(await f.text()); const arr = Array.isArray(d) ? d : d.trips;
     if (!Array.isArray(arr)) throw 0;
-    const ok = arr.filter(t => t && t.cc && t.name).map(t => ({ id: t.id || uid(), kind: t.kind === 'city' ? 'city' : 'country', name: String(t.name), cc: String(t.cc), lat: t.lat, lon: t.lon, from: t.from || '', to: t.to || '', note: t.note || '' }));
+    const ok = arr.filter(t => t && t.cc && t.name).map(t => ({ id: t.id || uid(), kind: t.kind === 'city' ? 'city' : 'country', name: String(t.name), cc: String(t.cc), lat: t.lat, lon: t.lon, from: t.from || '', to: t.to || '', note: t.note || '', orig: t.orig && t.orig.cc ? t.orig : null, round: !!t.round }));
     const has = new Set(trips.map(t => t.id));
     trips = trips.concat(ok.filter(t => !has.has(t.id))); save(); refresh();
     setInfo(`Importados ${ok.length} viajes.`);

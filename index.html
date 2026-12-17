@@ -60,6 +60,12 @@
     </div>
     <div class="group">
       <div class="rw">
+        <span class="lb">Origen</span>
+        <div class="search"><input id="qo" type="text" placeholder="Ciudad de salida" enterkeyhint="search"></div>
+        <div id="chipo" class="chip" hidden></div>
+      </div>
+      <ul id="reso" class="res" hidden></ul>
+      <div class="rw">
         <span class="lb">Destino</span>
         <div class="search"><input id="q" type="text" placeholder="Ciudad o país" enterkeyhint="search"></div>
         <div id="chip" class="chip" hidden></div>
@@ -69,6 +75,7 @@
     <div class="group">
       <div class="rw"><label class="lb" for="from">Salida</label><input id="from" type="date" min="1900-01-01"></div>
       <div class="rw"><label class="lb" for="to">Regreso</label><input id="to" type="date" min="1900-01-01"></div>
+      <div class="rw"><label class="lb wide" for="round">Ida y vuelta</label><input id="round" class="sw" type="checkbox" role="switch" checked></div>
     </div>
     <div class="group">
       <div class="rw"><label class="lb" for="note">Nota</label><input id="note" type="text" maxlength="200" placeholder="Opcional"></div>

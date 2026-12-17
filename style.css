@@ -134,3 +134,12 @@ dialog.sheet::backdrop{background:rgba(3,10,22,.55);animation:fade .3s}
 .err{color:var(--red);min-height:1.2em;margin:-4px 4px 10px;font-size:.9rem}
 .delete{width:100%;border:0;border-radius:16px;padding:14px;background:var(--card);color:var(--red);font-weight:700;cursor:pointer}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+.res+.rw{border-top:1px solid var(--sep)}
+.lb.wide{width:auto;flex:1}
+.rw input.sw{flex:none;width:51px;height:31px;padding:0;border-radius:16px;background:var(--fill);position:relative;-webkit-appearance:none;appearance:none;cursor:pointer;transition:background .2s;margin:10px 0}
+.rw input.sw::after{content:"";position:absolute;top:2px;left:2px;width:27px;height:27px;border-radius:50%;background:#fff;box-shadow:0 2px 4px rgba(0,0,0,.3);transition:transform .2s}
+.rw input.sw:checked{background:#34C759}
+.rw input.sw:checked::after{transform:translateX(20px)}
+.flightline em{position:absolute;left:-10px;right:-10px;top:100%;margin-top:3px;text-align:center;font:700 .64rem var(--mono);font-style:normal;color:var(--ink2);letter-spacing:.04em;white-space:nowrap}
+.route .code{font-size:2.3rem}
+.route .r .nm{margin-left:auto}
