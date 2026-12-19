@@ -74,8 +74,9 @@ function resize() {
 function onZoom(e) {
   const t = e.transform;
   if (mode === 'globe') {
-    gk = t.k;
-    if (e.sourceEvent) {
+    const zoomed = Math.abs(t.k - lastK) > 1e-6; lastK = t.k; gk = t.k;
+    const se = e.sourceEvent, multi = se && se.touches && se.touches.length > 1;
+    if (se && !zoomed && !multi && se.type !== 'wheel') {
       const f = 0.28 / gk;
       const d0 = (t.x - lastX) * f, d1 = -(t.y - lastY) * f, now = performance.now(), dt = Math.max(1, now - (lastEvT || now));
       rot[0] += d0; rot[1] = Math.max(-90, Math.min(90, rot[1] + d1));
@@ -85,7 +86,7 @@ function onZoom(e) {
   }
   flatT = t; dirty = true;
 }
-let flatT = d3.zoomIdentity, flyAnim = null, vel = [0, 0], inertia = false, lastEvT = 0;
+let lastK = 1, flatT = d3.zoomIdentity, flyAnim = null, vel = [0, 0], inertia = false, lastEvT = 0;
 function makeProj() {
   if (mode === 'globe') {
     return d3.geoOrthographic().translate([cw / 2, ch / 2]).scale(Math.min(cw, ch) / 2 * .9 * gk).rotate([rot[0], rot[1]]).clipAngle(90);
@@ -487,6 +488,8 @@ $('#form').addEventListener('submit', e => {
 });
 dlg.addEventListener('click', e => { if (e.target === dlg) dlg.close(); });
 
+['gesturestart','gesturechange','gestureend'].forEach(n => document.addEventListener(n, e => e.preventDefault()));
+document.addEventListener('touchmove', e => { if (e.touches.length > 1 && !e.target.closest('.panel,dialog')) e.preventDefault(); }, { passive: false });
 // ---------- eventos globales ----------
 // ---------- deslizar para borrar ----------
 const SW = 104; let openSwipe = null, swiped = false, toastT;
