@@ -34,18 +34,18 @@ const toFeats = topo => topojson.feature(topo, topo.objects.countries).features.
 
 function buildMap(t50, t110) {
   feats50 = toFeats(t50); feats110 = toFeats(t110);
-  cv = $('#map'); ctx = cv.getContext('2d');
+  cv = $('#map'); ctx = cv.getContext('2d'); glOk = initGL();
   new ResizeObserver(resize).observe(cv); resize();
   zoomB = d3.zoom().scaleExtent([1, 80]).on('zoom', onZoom).filter(e => !e.button);
   d3.select(cv).call(zoomB).on('dblclick.zoom', null);
-  cv.addEventListener('pointerdown', e => { auto = false; moved = 0; downPt = [e.offsetX, e.offsetY]; });
+  cv.addEventListener('pointerdown', e => { auto = false; inertia = false; vel = [0, 0]; lastEvT = 0; moved = 0; downPt = [e.offsetX, e.offsetY]; });
   cv.addEventListener('pointermove', e => { if (downPt) moved = Math.max(moved, Math.hypot(e.offsetX - downPt[0], e.offsetY - downPt[1])); });
-  cv.addEventListener('pointerup', e => { if (downPt && moved < 6) clickAt(e.offsetX, e.offsetY); downPt = null; });
+  cv.addEventListener('pointerup', e => { if (downPt && moved < 6) clickAt(e.offsetX, e.offsetY); else if (mode === 'globe' && performance.now() - lastEvT < 90 && Math.hypot(vel[0], vel[1]) > .02) inertia = true; downPt = null; });
   $('#zin').onclick = () => d3.select(cv).transition().duration(200).call(zoomB.scaleBy, 1.8);
   $('#zout').onclick = () => d3.select(cv).transition().duration(200).call(zoomB.scaleBy, 1 / 1.8);
   $('#zreset').onclick = () => { auto = false; d3.select(cv).transition().duration(350).call(zoomB.transform, mode === 'flat' ? flatHome() : d3.zoomIdentity); };
   $('#mode').onclick = () => setMode(mode === 'globe' ? 'flat' : 'globe');
-  setMode('flat');
+  setMode('globe');
   requestAnimationFrame(loop);
 }
 let flatB = null;
@@ -67,6 +67,7 @@ function setMode(m) {
 function resize() {
   const r = cv.getBoundingClientRect(); dpr = window.devicePixelRatio || 1; cw = r.width; ch = r.height;
   cv.width = Math.round(cw * dpr); cv.height = Math.round(ch * dpr);
+  if (glc) { glc.width = cv.width; glc.height = cv.height; }
   if (zoomB && mode === 'flat') zoomB.translateExtent(flatExtent());
   dirty = true;
 }
@@ -76,13 +77,15 @@ function onZoom(e) {
     gk = t.k;
     if (e.sourceEvent) {
       const f = 0.28 / gk;
-      rot[0] += (t.x - lastX) * f; rot[1] = Math.max(-90, Math.min(90, rot[1] - (t.y - lastY) * f));
+      const d0 = (t.x - lastX) * f, d1 = -(t.y - lastY) * f, now = performance.now(), dt = Math.max(1, now - (lastEvT || now));
+      rot[0] += d0; rot[1] = Math.max(-90, Math.min(90, rot[1] + d1));
+      vel = [d0 / dt * .6 + vel[0] * .4, d1 / dt * .6 + vel[1] * .4]; lastEvT = now;
     }
     lastX = t.x; lastY = t.y;
   }
   flatT = t; dirty = true;
 }
-let flatT = d3.zoomIdentity, flyAnim = null;
+let flatT = d3.zoomIdentity, flyAnim = null, vel = [0, 0], inertia = false, lastEvT = 0;
 function makeProj() {
   if (mode === 'globe') {
     return d3.geoOrthographic().translate([cw / 2, ch / 2]).scale(Math.min(cw, ch) / 2 * .9 * gk).rotate([rot[0], rot[1]]).clipAngle(90);
@@ -105,6 +108,7 @@ let lastTs = 0;
 function loop(ts) {
   const dt = ts - lastTs; lastTs = ts;
   if (flyAnim) flyAnim(ts);
+  if (inertia) { rot[0] += vel[0] * dt; rot[1] = Math.max(-90, Math.min(90, rot[1] + vel[1] * dt)); const dk = Math.pow(.0008, dt / 1000); vel[0] *= dk; vel[1] *= dk; if (Math.hypot(vel[0], vel[1]) < .004) inertia = false; dirty = true; }
   if (auto && mode === 'globe' && !dlg.open) { rot[0] += dt * 0.012; dirty = true; }
   if (dirty) { dirty = false; draw(ts); }
   requestAnimationFrame(loop);
@@ -146,16 +150,105 @@ function visitedRegions() {
   trips.forEach(t => { if (t.lat != null && t.lon != null) { const f = regionAt(t.lon, t.lat, t.cc); if (f) s.add(f.rid); } });
   return s;
 }
+// ---------- imagen satelital (WebGL) ----------
+let glc, gl, glU = {}, glOk = false, texReady = false, texName = null, glTex = null;
+const VS = 'attribute vec2 a;void main(){gl_Position=vec4(a,0.,1.);}';
+const FS = `precision highp float;
+uniform vec2 uRes,uC; uniform float uS,uMode,uNight,uDpr; uniform mat3 uM; uniform sampler2D uTex;
+float h(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
+void main(){
+  vec2 p=vec2(gl_FragCoord.x,uRes.y-gl_FragCoord.y);
+  float lon=0.,lat=0.,rim=0.,shade=1.,r=2.; bool inside=false;
+  if(uMode<.5){
+    vec2 n=(p-uC)/uS; n.y=-n.y; float r2=dot(n,n); r=sqrt(r2);
+    if(r2<=1.){ inside=true; vec3 v=vec3(n,sqrt(1.-r2)); vec3 w=uM*v; lat=asin(clamp(w.y,-1.,1.)); lon=atan(w.x,w.z); rim=pow(1.-v.z,3.); shade=.78+.22*pow(v.z,.5); }
+  } else {
+    float x=(p.x-uC.x)/uS, y=(uC.y-p.y)/uS;
+    float phi=clamp(y/1.007226,-1.5708,1.5708);
+    for(int i=0;i<10;i++){
+      float p2=phi*phi,p4=p2*p2;
+      float f=phi*(1.007226+p2*(.015085+p4*(-.044475+.028874*p2-.005916*p4)))-y;
+      float d=1.007226+.045255*p2-.311325*p4*p2+.259866*p4*p4-.065076*p4*p4*p2;
+      phi=clamp(phi-f/d,-1.5708,1.5708);
+    }
+    float p2=phi*phi,p4=p2*p2;
+    float yy=phi*(1.007226+p2*(.015085+p4*(-.044475+.028874*p2-.005916*p4)));
+    float xf=.8707-.131979*p2+p4*(-.013791+p4*(.003971*p2-.001529*p4));
+    lon=x/xf; lat=phi;
+    inside=abs(yy-y)<.002 && abs(lon)<=3.14159265;
+  }
+  vec3 col;
+  if(inside){
+    col=texture2D(uTex,vec2(lon/6.2831853+.5,.5-lat/3.14159265)).rgb;
+    float g=dot(col,vec3(.299,.587,.114));
+    col=mix(vec3(g),col,uNight>.5?1.:1.18);
+    col*=uNight>.5?1.25:1.04;
+    if(uMode<.5){ col*=shade; col+=rim*vec3(.22,.45,1.)*.55; }
+  } else {
+    vec3 bg=mix(vec3(.012,.02,.05),vec3(.035,.075,.16),p.y/uRes.y);
+    vec2 q=floor(p/(1.6*uDpr)); float s=h(q);
+    float star=step(.9965,s)*(.35+.65*h(q+7.));
+    float glow=uMode<.5?pow(max(0.,1.-(r-1.)/.16),3.)*step(1.,r):0.;
+    col=bg+star+glow*vec3(.3,.58,1.)*.9;
+  }
+  gl_FragColor=vec4(col,1.);
+}`;
+function initGL() {
+  glc = $('#gl'); gl = glc.getContext('webgl', { antialias: false, alpha: false }); if (!gl) return false;
+  const sh = (t, s) => { const o = gl.createShader(t); gl.shaderSource(o, s); gl.compileShader(o); if (!gl.getShaderParameter(o, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(o)); return o; };
+  try {
+    const pr = gl.createProgram(); gl.attachShader(pr, sh(gl.VERTEX_SHADER, VS)); gl.attachShader(pr, sh(gl.FRAGMENT_SHADER, FS)); gl.linkProgram(pr);
+    if (!gl.getProgramParameter(pr, gl.LINK_STATUS)) return false;
+    gl.useProgram(pr);
+    const b = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, b); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
+    const loc = gl.getAttribLocation(pr, 'a'); gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
+    ['uRes', 'uC', 'uS', 'uMode', 'uNight', 'uDpr', 'uM', 'uTex'].forEach(n => glU[n] = gl.getUniformLocation(pr, n));
+    glTex = gl.createTexture(); loadEarth(); return true;
+  } catch (e) { return false; }
+}
+function loadEarth() {
+  if (!glOk && !gl) return;
+  const name = matchMedia('(prefers-color-scheme: dark)').matches ? 'night' : 'day'; if (texName === name) return; texName = name;
+  const img = new Image();
+  img.onload = () => {
+    if (texName !== name) return;
+    gl.bindTexture(gl.TEXTURE_2D, glTex); gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB, gl.RGB, gl.UNSIGNED_BYTE, img);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    texReady = true; dirty = true;
+  };
+  img.src = 'data/earth-' + name + '.jpg';
+}
+function viewMat(proj) {
+  const c = proj.translate(), R = proj.scale(), toV = ll => { const l = ll[0] * Math.PI / 180, f = ll[1] * Math.PI / 180; return [Math.cos(f) * Math.sin(l), Math.sin(f), Math.cos(f) * Math.cos(l)]; };
+  const z = toV(proj.invert([c[0], c[1]])), x0 = toV(proj.invert([c[0] + R * .999, c[1]]));
+  const d = x0[0] * z[0] + x0[1] * z[1] + x0[2] * z[2];
+  let x = [x0[0] - z[0] * d, x0[1] - z[1] * d, x0[2] - z[2] * d]; const n = Math.hypot(...x); x = x.map(v => v / n);
+  const y = [z[1] * x[2] - z[2] * x[1], z[2] * x[0] - z[0] * x[2], z[0] * x[1] - z[1] * x[0]];
+  return new Float32Array([...x, ...y, ...z]);
+}
+function drawGL(proj, globe) {
+  const c = proj.translate();
+  gl.viewport(0, 0, glc.width, glc.height);
+  gl.uniform2f(glU.uRes, glc.width, glc.height); gl.uniform2f(glU.uC, c[0] * dpr, c[1] * dpr); gl.uniform1f(glU.uS, proj.scale() * dpr);
+  gl.uniform1f(glU.uMode, globe ? 0 : 1); gl.uniform1f(glU.uNight, texName === 'night' ? 1 : 0); gl.uniform1f(glU.uDpr, dpr);
+  if (globe) gl.uniformMatrix3fv(glU.uM, false, viewMat(proj));
+  gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, glTex); gl.uniform1i(glU.uTex, 0);
+  gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+}
+
 let PAL = {};
 function readPal() { const s = getComputedStyle(document.documentElement), g = n => s.getPropertyValue(n).trim(); PAL = { ocean1: g('--ocean1'), ocean2: g('--ocean2'), land: g('--land'), border: g('--border'), visited: g('--visited'), vglow: g('--vglow'), glow: g('--glow'), stars: g('--stars') === '1', route: g('--route'), pin: g('--pin'), grat: g('--grat') }; dirty = true; }
-matchMedia('(prefers-color-scheme: dark)').addEventListener('change', readPal);
+matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => { readPal(); loadEarth(); });
 function draw(ts) {
   if (!PAL.land) readPal();
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.clearRect(0, 0, cw, ch);
   const proj = curProj = makeProj(), path = d3.geoPath(proj, ctx), globe = mode === 'globe';
   const feats = (globe && gk < 2.5) ? feats110 : feats50;
-  const visited = visitedSet(), sphere = { type: 'Sphere' };
-  if (globe) {
+  const visited = visitedSet(), sphere = { type: 'Sphere' }, useImg = glOk && texReady;
+  if (useImg) drawGL(proj, globe);
+  if (useImg) { /* el fondo lo dibuja WebGL */ } else if (globe) {
     if (PAL.stars) stars.forEach(s => { ctx.globalAlpha = s[3]; ctx.fillStyle = '#cfe0ff'; ctx.fillRect(s[0] * cw, s[1] * ch, s[2], s[2]); }); ctx.globalAlpha = 1;
     const R = proj.scale(), g = ctx.createRadialGradient(cw / 2, ch / 2, R * .97, cw / 2, ch / 2, R * 1.2);
     g.addColorStop(0, PAL.glow); g.addColorStop(1, 'rgba(255,255,255,0)');
@@ -168,28 +261,28 @@ function draw(ts) {
     const o = ctx.createLinearGradient(0, 0, 0, ch); o.addColorStop(0, PAL.ocean1); o.addColorStop(1, PAL.ocean2);
     ctx.fillStyle = o; ctx.fillRect(0, 0, cw, ch);
   }
-  ctx.beginPath(); path(d3.geoGraticule10()); ctx.strokeStyle = PAL.grat; ctx.lineWidth = .6; ctx.stroke();
+  ctx.beginPath(); path(d3.geoGraticule10()); ctx.strokeStyle = useImg ? 'rgba(255,255,255,.12)' : PAL.grat; ctx.lineWidth = .6; ctx.stroke();
   const zk = globe ? gk : flatT.k;
   if (level === 'region' && regFeats.length) {
     const vr = visitedRegions(), vcc = new Set(); regFeats.forEach(f => { if (vr.has(f.rid)) vcc.add(f.cc); });
     const pale = new Set([...visited].filter(cc => !vcc.has(cc)));
-    ctx.beginPath(); feats.forEach(f => { if (!pale.has(f.cc)) path(f); }); ctx.fillStyle = PAL.land; ctx.fill(); ctx.strokeStyle = PAL.border; ctx.lineWidth = .6; ctx.stroke();
-    if (pale.size) { ctx.save(); ctx.globalAlpha = .38; ctx.beginPath(); feats.forEach(f => { if (pale.has(f.cc)) path(f); }); ctx.fillStyle = PAL.visited; ctx.fill(); ctx.restore(); ctx.beginPath(); feats.forEach(f => { if (pale.has(f.cc)) path(f); }); ctx.strokeStyle = PAL.border; ctx.lineWidth = .6; ctx.stroke(); }
-    ctx.beginPath(); regFeats.forEach(f => { if (f.cc && (visited.has(f.cc) || zk >= 3)) path(f); }); ctx.strokeStyle = PAL.border; ctx.lineWidth = .45; ctx.stroke();
-    ctx.save(); ctx.shadowColor = PAL.vglow; ctx.shadowBlur = 8;
-    ctx.beginPath(); regFeats.forEach(f => { if (vr.has(f.rid)) path(f); }); ctx.fillStyle = PAL.visited; ctx.fill(); ctx.restore();
-    ctx.beginPath(); regFeats.forEach(f => { if (vr.has(f.rid)) path(f); }); ctx.strokeStyle = 'rgba(255,255,255,.7)'; ctx.lineWidth = .6; ctx.stroke();
+    ctx.beginPath(); feats.forEach(f => { if (!pale.has(f.cc)) path(f); }); if (!useImg) { ctx.fillStyle = PAL.land; ctx.fill(); } ctx.strokeStyle = useImg ? 'rgba(255,255,255,.4)' : PAL.border; ctx.lineWidth = .6; ctx.stroke();
+    if (pale.size) { ctx.save(); ctx.globalAlpha = useImg ? .8 : .38; ctx.beginPath(); feats.forEach(f => { if (pale.has(f.cc)) path(f); }); ctx.fillStyle = useImg ? 'rgba(255,107,44,.52)' : PAL.visited; ctx.fill(); ctx.restore(); ctx.beginPath(); feats.forEach(f => { if (pale.has(f.cc)) path(f); }); ctx.strokeStyle = useImg ? 'rgba(255,255,255,.4)' : PAL.border; ctx.lineWidth = .6; ctx.stroke(); }
+    ctx.beginPath(); regFeats.forEach(f => { if (f.cc && (visited.has(f.cc) || zk >= 3)) path(f); }); ctx.strokeStyle = useImg ? 'rgba(255,255,255,.4)' : PAL.border; ctx.lineWidth = .45; ctx.stroke();
+    ctx.save(); ctx.shadowColor = useImg ? 'rgba(255,150,60,.9)' : PAL.vglow; ctx.shadowBlur = useImg ? 10 : 8;
+    ctx.beginPath(); regFeats.forEach(f => { if (vr.has(f.rid)) path(f); }); ctx.fillStyle = useImg ? 'rgba(255,107,44,.52)' : PAL.visited; ctx.fill(); ctx.restore();
+    ctx.beginPath(); regFeats.forEach(f => { if (vr.has(f.rid)) path(f); }); ctx.strokeStyle = (useImg ? '#FFB347' : 'rgba(255,255,255,.7)'); ctx.lineWidth = .6; ctx.stroke();
     if (selRegion) { ctx.beginPath(); regFeats.forEach(f => { if (f.rid === selRegion) path(f); }); ctx.strokeStyle = '#fff'; ctx.lineWidth = 2.2; ctx.stroke(); }
   } else {
-    ctx.beginPath(); feats.forEach(f => { if (!visited.has(f.cc)) path(f); }); ctx.fillStyle = PAL.land; ctx.fill();
-    ctx.strokeStyle = PAL.border; ctx.lineWidth = .5; ctx.stroke();
-    ctx.save(); ctx.shadowColor = PAL.vglow; ctx.shadowBlur = 8;
-    ctx.beginPath(); feats.forEach(f => { if (visited.has(f.cc)) path(f); }); ctx.fillStyle = PAL.visited; ctx.fill(); ctx.restore();
-    ctx.beginPath(); feats.forEach(f => { if (visited.has(f.cc)) path(f); }); ctx.strokeStyle = 'rgba(255,255,255,.7)'; ctx.lineWidth = .8; ctx.stroke();
+    ctx.beginPath(); feats.forEach(f => { if (!visited.has(f.cc)) path(f); }); if (!useImg) { ctx.fillStyle = PAL.land; ctx.fill(); }
+    ctx.strokeStyle = useImg ? 'rgba(255,255,255,.4)' : PAL.border; ctx.lineWidth = .5; ctx.stroke();
+    ctx.save(); ctx.shadowColor = useImg ? 'rgba(255,150,60,.9)' : PAL.vglow; ctx.shadowBlur = useImg ? 10 : 8;
+    ctx.beginPath(); feats.forEach(f => { if (visited.has(f.cc)) path(f); }); ctx.fillStyle = useImg ? 'rgba(255,107,44,.52)' : PAL.visited; ctx.fill(); ctx.restore();
+    ctx.beginPath(); feats.forEach(f => { if (visited.has(f.cc)) path(f); }); ctx.strokeStyle = (useImg ? '#FFB347' : 'rgba(255,255,255,.7)'); ctx.lineWidth = .8; ctx.stroke();
   }
   if (selCountry && level !== 'region') { ctx.beginPath(); feats.forEach(f => { if (f.cc === selCountry) path(f); }); ctx.strokeStyle = '#fff'; ctx.lineWidth = 2.2; ctx.stroke(); }
   const rl = routeLines();
-  if (rl.length) { ctx.beginPath(); rl.forEach(c => path({ type: 'LineString', coordinates: c })); ctx.strokeStyle = PAL.route; ctx.lineWidth = 1.5; ctx.setLineDash([3, 5]); ctx.lineCap = 'round'; ctx.stroke(); ctx.setLineDash([]); }
+  if (rl.length) { ctx.beginPath(); rl.forEach(c => path({ type: 'LineString', coordinates: c })); ctx.strokeStyle = useImg ? '#FFE2A8' : PAL.route; ctx.lineWidth = 1.6; ctx.setLineDash([3, 5]); ctx.lineCap = 'round'; ctx.stroke(); ctx.setLineDash([]); }
   const ctr = globe ? [-rot[0], -rot[1]] : null, rad = Math.max(4, Math.min(8, 3.5 + Math.sqrt(zk)));
   cityPins().forEach(t => {
     if (globe && d3.geoDistance(ctr, [t.lon, t.lat]) > Math.PI / 2 - .02) return;
@@ -252,7 +345,7 @@ function bars(id) {
 const shortD = d => d ? new Date(d + 'T12:00:00').toLocaleDateString('es', { day: '2-digit', month: 'short' }).replace('.', '').toUpperCase() : '—';
 function nights(t) { if (!t.from || !t.to) return '—'; const n = Math.round((new Date(t.to) - new Date(t.from)) / 864e5); return n >= 0 ? n : '—'; }
 function renderList() {
-  const el = $('#list');
+  const el = $('#list'); openSwipe = null;
   if (!trips.length) { el.innerHTML = '<p class="empty">Aún no hay vuelos.<br>Pulsa «Añadir viaje» para sellar el primero.</p>'; return; }
   let html = '';
   if (view === 'trips') {
@@ -262,10 +355,10 @@ function renderList() {
       const y = yearOf(t);
       if (y !== last) { html += `<div class="year">${y === 'Sin fecha' ? 'SIN FECHA' : y}</div>`; last = y; }
       const tk = tripKm(t), yr4 = (t.from || t.to || '').slice(0, 4) || '----';
-      html += `<button class="pass" data-id="${t.id}"><div class="ribbon"><span>VIAJE ${num[t.id]}${t.round ? ' · IDA Y VUELTA' : ''}</span><span>${flag(t.cc)} ${yr4}</span></div>
+      html += `<div class="swipe"><button class="del-act" data-del="${t.id}" aria-label="Eliminar viaje">Eliminar</button><button class="pass" data-id="${t.id}"><div class="ribbon"><span>VIAJE ${num[t.id]}${t.round ? ' · IDA Y VUELTA' : ''}</span><span>${flag(t.cc)} ${yr4}</span></div>
         <div class="route"><div><span class="code">${t.orig ? code3(t.orig.name) : '---'}</span><span class="nm">${t.orig ? esc(t.orig.name) : 'Añade origen'}</span></div><div class="flightline">${PLANE}<em>${tk != null ? kmFmt(tk) : ''}</em></div><div class="r"><span class="code">${code3(t.name)}</span><span class="nm">${esc(t.name)}</span></div></div>
         <div class="perf"></div>
-        <div class="stub"><div><small>Salida</small><b>${shortD(t.from)}</b></div><div><small>Regreso</small><b>${shortD(t.to)}</b></div><div><small>Noches</small><b>${nights(t)}</b></div>${bars(t.id)}</div>${t.note ? `<div class="note">${esc(t.note)}</div>` : ''}</button>`;
+        <div class="stub"><div><small>Salida</small><b>${shortD(t.from)}</b></div><div><small>Regreso</small><b>${shortD(t.to)}</b></div><div><small>Noches</small><b>${nights(t)}</b></div>${bars(t.id)}</div>${t.note ? `<div class="note">${esc(t.note)}</div>` : ''}</button></div>`;
     });
   } else {
     const by = {};
@@ -378,7 +471,7 @@ function openDialog(id, preset) {
   if (!origP.get()) origP.focus(); else if (!destP.get()) destP.focus();
 }
 $('#cancel').onclick = () => dlg.close();
-$('#del').onclick = () => { if (confirm('¿Eliminar este viaje?')) { trips = trips.filter(t => t.id !== editingId); save(); dlg.close(); refresh(); } };
+$('#del').onclick = () => { const id = editingId; dlg.close(); deleteTrip(id); };
 $('#form').addEventListener('submit', e => {
   e.preventDefault();
   const from = $('#from').value, to = $('#to').value, err = $('#err'), dest = destP.get(), orig = origP.get();
@@ -395,9 +488,46 @@ $('#form').addEventListener('submit', e => {
 dlg.addEventListener('click', e => { if (e.target === dlg) dlg.close(); });
 
 // ---------- eventos globales ----------
+// ---------- deslizar para borrar ----------
+const SW = 104; let openSwipe = null, swiped = false, toastT;
+function closeSwipe() { if (openSwipe) { openSwipe.style.transform = ''; openSwipe.classList.remove('open'); openSwipe = null; } }
+$('#list').addEventListener('pointerdown', e => {
+  const p = e.target.closest('.pass'); if (!p) return;
+  const sx = e.clientX, sy = e.clientY, base = p.classList.contains('open') ? -SW : 0; let dragging = false, dx = base;
+  swiped = false;
+  const move = ev => {
+    const mx = ev.clientX - sx, my = ev.clientY - sy;
+    if (!dragging) {
+      if (Math.abs(mx) > 8 && Math.abs(mx) > Math.abs(my)) { dragging = true; if (openSwipe && openSwipe !== p) closeSwipe(); p.style.transition = 'none'; try { p.setPointerCapture(e.pointerId); } catch (_) {} } else return;
+    }
+    dx = Math.max(-SW - 24, Math.min(0, base + mx)); p.style.transform = `translateX(${dx}px)`;
+  };
+  const up = () => {
+    p.removeEventListener('pointermove', move); p.removeEventListener('pointerup', up); p.removeEventListener('pointercancel', up);
+    if (!dragging) return; swiped = true; p.style.transition = '';
+    if (dx < -SW / 2) { p.style.transform = `translateX(${-SW}px)`; p.classList.add('open'); openSwipe = p; }
+    else { p.style.transform = ''; p.classList.remove('open'); if (openSwipe === p) openSwipe = null; }
+  };
+  p.addEventListener('pointermove', move); p.addEventListener('pointerup', up); p.addEventListener('pointercancel', up);
+});
+function toast(msg, undo) {
+  const el = $('#toast'); el.innerHTML = `<span>${esc(msg)}</span>`;
+  if (undo) { const b = document.createElement('button'); b.textContent = 'Deshacer'; b.onclick = () => { undo(); el.hidden = true; }; el.appendChild(b); }
+  el.hidden = false; clearTimeout(toastT); toastT = setTimeout(() => { el.hidden = true; }, 6000);
+}
+function deleteTrip(id) {
+  const i = trips.findIndex(t => t.id === id); if (i < 0) return;
+  const [t] = trips.splice(i, 1); save(); refresh();
+  toast('Viaje eliminado', () => { trips.splice(Math.min(i, trips.length), 0, t); save(); refresh(); });
+}
+
 $('#add').onclick = () => openDialog(null, null);
 $('#list').addEventListener('click', e => {
+  const d = e.target.closest('.del-act'); if (d) { deleteTrip(d.dataset.del); return; }
   const b = e.target.closest('.pass,.tile'); if (!b) return;
+  if (swiped) { swiped = false; return; }
+  if (b.classList.contains('open')) { closeSwipe(); return; }
+  if (openSwipe) closeSwipe();
   if (b.dataset.id) openDialog(b.dataset.id); else { setTab('map'); pickCountry(b.dataset.cc); }
 });
 function setTab(t) {

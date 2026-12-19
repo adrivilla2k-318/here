@@ -15,6 +15,7 @@
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
+<canvas id="gl" aria-hidden="true"></canvas>
 <canvas id="map" role="img" aria-label="Mapa del mundo con los países y regiones visitados"></canvas>
 
 <div class="hud">
@@ -49,6 +50,8 @@
     </footer>
   </div>
 </section>
+
+<div id="toast" class="toast glass" role="status" hidden></div>
 
 <nav class="tabbar" aria-label="Secciones">
   <button data-tab="map" aria-selected="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm6.9 9h-3a15 15 0 0 0-1.2-5A8 8 0 0 1 18.9 11zM12 4c.8 1 1.9 3.2 2.2 7H9.8C10.1 7.2 11.2 5 12 4zM4.3 13h3a15 15 0 0 0 1.2 5A8 8 0 0 1 4.3 13zm3-2h-3a8 8 0 0 1 4.2-5 15 15 0 0 0-1.2 5zM12 20c-.8-1-1.9-3.2-2.2-7h4.4c-.3 3.800-1.400 6-2.200 7zm2.700-2a15 15 0 0 0 1.200-5h3a8 8 0 0 1-4.200 5z"/></svg>Mapa</button>

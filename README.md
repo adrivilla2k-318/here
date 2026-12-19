@@ -10,3 +10,5 @@ Funciona sin servidor ni cuentas: los datos se guardan en el navegador de cada p
 4. En el móvil: abrir el enlace → «Añadir a pantalla de inicio».
 
 Datos: mapa de Natural Earth (dominio público) vía world-atlas, ciudades de GeoNames (CC BY 4.0, vía all-the-cities).
+
+Imágenes de la Tierra: NASA Blue Marble y Black Marble (dominio público), vía el paquete three-globe (MIT).
