@@ -1,11 +1,15 @@
+@font-face{font-family:"Plex";font-weight:400;font-display:swap;src:url(fonts/ibm-plex-sans-latin-400-normal.woff2) format("woff2")}
+@font-face{font-family:"Plex";font-weight:500;font-display:swap;src:url(fonts/ibm-plex-sans-latin-500-normal.woff2) format("woff2")}
+@font-face{font-family:"Plex";font-weight:600;font-display:swap;src:url(fonts/ibm-plex-sans-latin-600-normal.woff2) format("woff2")}
+@font-face{font-family:"PlexMono";font-weight:500;font-display:swap;src:url(fonts/ibm-plex-mono-latin-500-normal.woff2) format("woff2")}
 :root{
   /* App de aerolínea: cabecera azul marino con tarjeta de pasajero frecuente, mapa de rutas sobre fondo oscuro, viajes como tarjetas de embarque con talón perforado. */
   --bg:#EAF0F7; --card:#fff; --ink:#0B1F36; --ink2:#5B6F86; --sep:#D8E1EC; --fill:rgba(11,31,54,.06);
   --navy:#0A2540; --navy2:#12406B; --accent:#FF6B2C; --accent2:#FFB347; --mint:#2DE2C5; --blue:#1D7CF2; --red:#E5392B;
   --ocean1:#D9EBFB; --ocean2:#BCD8F1; --land:#FFFFFF; --border:rgba(70,110,160,.38); --visited:#FF6B2C; --vglow:rgba(255,107,44,.35); --glow:rgba(255,255,255,.9); --stars:0; --route:#0A2540; --pin:#0A2540; --grat:rgba(255,255,255,.6); --mapbg1:#EAF3FC; --mapbg2:#DCEAF8; --ctl:rgba(255,255,255,.82); --ctlink:#0A2540;
   --font:-apple-system,BlinkMacSystemFont,"SF Pro Text","Segoe UI",Roboto,system-ui,sans-serif;
-  --round:-apple-system,BlinkMacSystemFont,"SF Pro Display","Segoe UI",Roboto,system-ui,sans-serif;
-  --mono:ui-monospace,"SF Mono",Menlo,Consolas,monospace;
+  --round:"Plex",-apple-system,BlinkMacSystemFont,"Segoe UI",system-ui,sans-serif;
+  --mono:"PlexMono",ui-monospace,Menlo,Consolas,monospace;
 }
 @media (prefers-color-scheme:dark){:root{
   --bg:#050D19; --card:#0E2038; --ink:#EAF2FF; --ink2:#8CA3BD; --sep:#1B3350; --fill:rgba(255,255,255,.07); --blue:#4C9BFF;
@@ -27,7 +31,7 @@ body{padding:0}
 .glass{background:var(--ctl);backdrop-filter:blur(18px) saturate(1.7);-webkit-backdrop-filter:blur(18px) saturate(1.7);box-shadow:0 4px 18px -6px rgba(10,37,64,.35)}
 .hud{position:fixed;top:0;left:0;right:0;z-index:3;display:flex;align-items:center;justify-content:space-between;gap:8px;padding:calc(10px + env(safe-area-inset-top)) 12px 0;pointer-events:none}
 .hud>*{pointer-events:auto}
-.brand{display:flex;align-items:center;gap:6px;padding:0 13px;height:44px;border-radius:999px;font:700 1rem var(--round);letter-spacing:.14em;color:var(--ink)}
+.brand{display:flex;align-items:center;gap:6px;padding:0 13px;height:44px;border-radius:999px;font:600 1rem var(--round);letter-spacing:.14em;color:var(--ink)}
 .brand svg{width:18px;height:18px;fill:var(--accent);transform:rotate(45deg)}
 .lvseg{display:flex;padding:3px;border-radius:999px;height:44px}
 .lvseg button{border:0;background:none;padding:0 13px;border-radius:999px;font-weight:800;font-size:.82rem;color:var(--ctlink);cursor:pointer}
@@ -36,7 +40,7 @@ body{padding:0}
 #mode{width:44px;height:44px;border-radius:50%;border:0;font-size:.68rem;font-weight:800;color:var(--accent);cursor:pointer}
 .chips{position:fixed;z-index:3;top:calc(64px + env(safe-area-inset-top));left:12px;right:12px;display:flex;gap:8px;flex-wrap:wrap;pointer-events:none}
 .pill{padding:7px 12px;border-radius:999px;font-size:.76rem;font-weight:600;color:var(--ink2)}
-.pill b{font:700 1rem var(--round);color:var(--ink);margin-right:5px;font-variant-numeric:tabular-nums}
+.pill b{font:600 1rem var(--round);color:var(--ink);margin-right:5px;font-variant-numeric:tabular-nums}
 .zoombtns{position:fixed;right:12px;bottom:calc(156px + env(safe-area-inset-bottom));z-index:3;display:flex;flex-direction:column;border-radius:14px;overflow:hidden}
 .zoombtns button{min-width:44px;height:42px;border:0;background:none;font-size:1.15rem;font-weight:600;color:var(--ctlink);cursor:pointer}
 .zoombtns button+button{border-top:1px solid rgba(120,140,170,.25)}
@@ -54,30 +58,30 @@ body{padding:0}
 .panel{position:fixed;left:0;right:0;top:0;bottom:calc(64px + env(safe-area-inset-bottom));z-index:4;overflow-y:auto;background:var(--bg);padding:calc(16px + env(safe-area-inset-top)) 0 40px}
 .panel[hidden]{display:none}
 .wrap{max-width:680px;margin:0 auto;padding:0 16px}
-.ptitle{margin:0 0 14px;font:700 2rem/1.1 var(--round);letter-spacing:-.02em}
+.ptitle{margin:0 0 14px;font:600 2rem/1.1 var(--round);letter-spacing:-.01em}
 .member{border-radius:22px;padding:16px;background:var(--card);box-shadow:0 10px 26px -18px rgba(10,37,64,.5);margin-bottom:6px}
 .mtop{display:flex;justify-content:space-between;align-items:flex-end;gap:12px}
-.tier{font:700 1.8rem/1.05 var(--round);letter-spacing:-.02em;color:var(--ink)}
+.tier{font:600 1.8rem/1.05 var(--round);letter-spacing:-.01em;color:var(--ink)}
 .miles{text-align:right}
-.miles b{font:700 1.45rem/1.1 var(--round);color:var(--accent);font-variant-numeric:tabular-nums}
+.miles b{font:600 1.45rem/1.1 var(--round);color:var(--accent);font-variant-numeric:tabular-nums}
 .tbar{height:6px;border-radius:6px;background:var(--fill);margin:14px 0 6px;overflow:hidden}
 .tbar i{display:block;height:100%;border-radius:6px;background:linear-gradient(90deg,var(--accent2),var(--accent));transition:width .8s cubic-bezier(.2,.8,.2,1)}
 .tmeta{display:flex;justify-content:space-between;gap:8px;font-size:.78rem;color:var(--ink2)}
 .kpis{display:grid;grid-template-columns:repeat(4,1fr);margin-top:14px;padding-top:12px;border-top:1px dashed var(--sep)}
 .kpis div+div{border-left:1px solid var(--sep);padding-left:10px}
-.kpis b{display:block;font:700 1.4rem/1.1 var(--round);font-variant-numeric:tabular-nums}
+.kpis b{display:block;font:600 1.4rem/1.1 var(--round);font-variant-numeric:tabular-nums}
 .list{margin:0 auto}
-.year{display:flex;align-items:center;gap:10px;margin:24px 4px 10px;font:800 .8rem var(--mono);letter-spacing:.2em;color:var(--ink2)}
+.year{display:flex;align-items:center;gap:10px;margin:24px 4px 10px;font:600 .8rem var(--mono);letter-spacing:.2em;color:var(--ink2)}
 .year::after{content:"";flex:1;height:1px;background:var(--sep)}
 
 /* tarjeta de embarque */
 .pass{display:block;width:100%;text-align:left;border:0;padding:0;margin-bottom:14px;background:var(--card);border-radius:20px;overflow:hidden;cursor:pointer;position:relative;box-shadow:0 10px 24px -14px rgba(10,37,64,.45);transition:transform .15s}
 .pass:active{transform:scale(.985)}
-.ribbon{display:flex;justify-content:space-between;padding:8px 18px;background:var(--navy);color:#fff;font:700 .68rem var(--mono);letter-spacing:.16em}
+.ribbon{display:flex;justify-content:space-between;padding:8px 18px;background:var(--navy);color:#fff;font:600 .68rem var(--mono);letter-spacing:.16em}
 @media (prefers-color-scheme:dark){.ribbon{background:var(--navy2)}}
 .ribbon span:last-child{color:var(--accent2)}
 .route{display:grid;grid-template-columns:auto 1fr auto;align-items:center;gap:10px;padding:14px 18px 16px}
-.route .code{display:block;font:700 2.5rem/1 var(--round);letter-spacing:.02em;font-variant-numeric:tabular-nums}
+.route .code{display:block;font:600 2.5rem/1 var(--round);letter-spacing:.02em;font-variant-numeric:tabular-nums}
 .route .nm{display:block;font-size:.82rem;color:var(--ink2);max-width:36vw;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .route .r{text-align:right}
 .route .fl{display:block;font-size:2.3rem;line-height:1}
@@ -88,7 +92,7 @@ body{padding:0}
 .perf::before,.perf::after{content:"";position:absolute;top:-11px;width:20px;height:20px;border-radius:50%;background:var(--bg)}
 .perf::before{left:-24px}.perf::after{right:-24px}
 .stub{display:grid;grid-template-columns:1fr 1fr auto auto;gap:12px;align-items:end;padding:12px 18px 14px}
-.stub b{display:block;font:700 .95rem var(--round);font-variant-numeric:tabular-nums;white-space:nowrap}
+.stub b{display:block;font:600 .95rem var(--round);font-variant-numeric:tabular-nums;white-space:nowrap}
 .bc{width:58px;height:26px;fill:var(--ink);opacity:.8}
 .note{padding:0 18px 12px;margin-top:-4px;font-size:.84rem;color:var(--ink2)}
 
@@ -97,9 +101,9 @@ body{padding:0}
 .tile{border:0;text-align:left;background:var(--card);border-radius:20px;padding:14px;cursor:pointer;position:relative;overflow:hidden;box-shadow:0 10px 24px -16px rgba(10,37,64,.5)}
 .tile::before{content:"";position:absolute;left:0;right:0;top:0;height:4px;background:linear-gradient(90deg,var(--mint),var(--blue))}
 .tile .fl{font-size:2.4rem;line-height:1.1}
-.tile .n{display:block;font:700 1.05rem/1.2 var(--round);margin-top:6px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.tile .n{display:block;font:600 1.05rem/1.2 var(--round);margin-top:6px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .tile .s{display:block;font-size:.8rem;color:var(--ink2);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.tile .t{display:block;margin-top:8px;font:700 .68rem var(--mono);letter-spacing:.1em;color:var(--accent)}
+.tile .t{display:block;margin-top:8px;font:600 .68rem var(--mono);letter-spacing:.1em;color:var(--accent)}
 .empty{color:var(--ink2);padding:40px 20px;text-align:center}
 .foot{padding:26px 20px 8px;text-align:center;color:var(--ink2);font-size:.82rem}
 .foot span{margin:0 6px}
@@ -144,7 +148,7 @@ dialog.sheet::backdrop{background:rgba(3,10,22,.55);animation:fade .3s}
 .rw input.sw::after{content:"";position:absolute;top:2px;left:2px;width:27px;height:27px;border-radius:50%;background:#fff;box-shadow:0 2px 4px rgba(0,0,0,.3);transition:transform .2s}
 .rw input.sw:checked{background:#34C759}
 .rw input.sw:checked::after{transform:translateX(20px)}
-.flightline em{position:absolute;left:-10px;right:-10px;top:100%;margin-top:3px;text-align:center;font:700 .64rem var(--mono);font-style:normal;color:var(--ink2);letter-spacing:.04em;white-space:nowrap}
+.flightline em{position:absolute;left:-10px;right:-10px;top:100%;margin-top:3px;text-align:center;font:600 .64rem var(--mono);font-style:normal;color:var(--ink2);letter-spacing:.04em;white-space:nowrap}
 .route .code{font-size:2.3rem}
 .route .r .nm{margin-left:auto}
 
@@ -158,3 +162,8 @@ dialog.sheet::backdrop{background:rgba(3,10,22,.55);animation:fade .3s}
 body{background:#05080f}
 #gl{position:fixed;inset:0;width:100%;height:100%;display:block;z-index:0}
 #map{z-index:1}
+
+body{font-family:var(--round);font-weight:400}
+.cc{display:inline-block;font:500 .72em var(--mono);letter-spacing:.06em;padding:.15em .45em;border:1px solid currentColor;border-radius:4px;opacity:.75;vertical-align:.08em;font-style:normal;line-height:1.2}
+.tile .fl .cc{font-size:.8rem;opacity:.85}
+.tile .fl{font-size:1rem}
