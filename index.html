@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Here</title>
-<meta name="description" content="Tu mapa de viajes como una app de vuelos: globo 3D, tarjetas de embarque, ciudades y fechas sin límite de tiempo.">
+<meta name="description" content="Tu mapa de viajes a pantalla completa: países y regiones visitados, ciudades, fechas y tarjetas de embarque, sin límite de tiempo.">
 <meta name="theme-color" content="#EAF0F7">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Here">
@@ -15,40 +15,46 @@
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
-<header class="hero">
-  <div class="topline">
-    <span class="brand"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 16v-2l-8-5V3.5a1.5 1.5 0 0 0-3 0V9l-8 5v2l8-2.5V19l-2 1.5V22l3.5-1 3.5 1v-1.5L13 19v-5.5z"/></svg>HERE</span>
-    <button id="add2" class="round" aria-label="Añadir viaje">+</button>
-  </div>
-  <div class="member" id="stats" aria-live="polite"></div>
-</header>
+<canvas id="map" role="img" aria-label="Mapa del mundo con los países y regiones visitados"></canvas>
 
-<section class="mapcard" aria-label="Mapa del mundo">
-  <canvas id="map" role="img" aria-label="Mapa con los países visitados"></canvas>
-  <div class="zoombtns">
-    <button id="mode" aria-label="Cambiar entre globo y plano">Plano</button>
-    <button id="zin" aria-label="Acercar">+</button>
-    <button id="zout" aria-label="Alejar">−</button>
+<div class="hud">
+  <div class="brand glass"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 16v-2l-8-5V3.5a1.5 1.5 0 0 0-3 0V9l-8 5v2l8-2.5V19l-2 1.5V22l3.5-1 3.5 1v-1.5L13 19v-5.5z"/></svg>HERE</div>
+  <div class="lvseg glass" role="group" aria-label="Nivel del mapa">
+    <button id="lv-country" aria-pressed="true">Países</button>
+    <button id="lv-region" aria-pressed="false">Regiones</button>
   </div>
-  <button id="zreset" class="reset" aria-label="Ver todo el mundo">Todo el mundo</button>
-</section>
-<div class="info" id="info">Toca un país o una ciudad del mapa.</div>
-
-<div class="seg" role="tablist">
-  <button role="tab" id="tab-trips" aria-selected="true">Mis vuelos</button>
-  <button role="tab" id="tab-countries" aria-selected="false">Destinos</button>
+  <button id="mode" class="glass" aria-label="Cambiar entre globo y plano">Globo</button>
 </div>
-<main id="list" class="list"></main>
+<div class="chips" id="chips" aria-live="polite"></div>
 
-<footer class="foot">
-  <button id="export" class="link">Exportar copia</button>
-  <span>·</span>
-  <button id="import" class="link">Importar copia</button>
-  <input type="file" id="file" accept="application/json" hidden>
-  <p>Tus viajes se guardan solo en este navegador.<br>Exporta una copia de vez en cuando.</p>
-</footer>
+<div class="zoombtns glass">
+  <button id="zin" aria-label="Acercar">+</button>
+  <button id="zout" aria-label="Alejar">−</button>
+  <button id="zreset" aria-label="Ver todo el mundo">⤢</button>
+</div>
+<div class="info glass" id="info">Toca un país o una ciudad del mapa.</div>
+<button class="fab" id="add" aria-label="Añadir viaje">+</button>
 
-<div class="dock"><button class="cta" id="add">+ Añadir viaje</button></div>
+<section class="panel" id="panel" hidden>
+  <div class="wrap">
+    <h1 class="ptitle" id="ptitle">Mis vuelos</h1>
+    <div class="member" id="stats" aria-live="polite"></div>
+    <main id="list" class="list"></main>
+    <footer class="foot">
+      <button id="export" class="link">Exportar copia</button>
+      <span>·</span>
+      <button id="import" class="link">Importar copia</button>
+      <input type="file" id="file" accept="application/json" hidden>
+      <p>Tus viajes se guardan solo en este navegador.<br>Exporta una copia de vez en cuando.</p>
+    </footer>
+  </div>
+</section>
+
+<nav class="tabbar" aria-label="Secciones">
+  <button data-tab="map" aria-selected="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm6.9 9h-3a15 15 0 0 0-1.2-5A8 8 0 0 1 18.9 11zM12 4c.8 1 1.9 3.2 2.2 7H9.8C10.1 7.2 11.2 5 12 4zM4.3 13h3a15 15 0 0 0 1.2 5A8 8 0 0 1 4.3 13zm3-2h-3a8 8 0 0 1 4.2-5 15 15 0 0 0-1.2 5zM12 20c-.8-1-1.9-3.2-2.2-7h4.4c-.3 3.800-1.400 6-2.200 7zm2.700-2a15 15 0 0 0 1.200-5h3a8 8 0 0 1-4.200 5z"/></svg>Mapa</button>
+  <button data-tab="trips" aria-selected="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 16v-2l-8-5V3.5a1.5 1.5 0 0 0-3 0V9l-8 5v2l8-2.5V19l-2 1.5V22l3.5-1 3.5 1v-1.5L13 19v-5.5z"/></svg>Vuelos</button>
+  <button data-tab="countries" aria-selected="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2a7 7 0 0 0-7 7c0 5 7 13 7 13s7-8 7-13a7 7 0 0 0-7-7zm0 9.500A2.500 2.500 0 1 1 12 6.500a2.500 2.500 0 0 1 0 5z"/></svg>Destinos</button>
+</nav>
 
 <dialog id="dlg" class="sheet">
   <form id="form" method="dialog" autocomplete="off">

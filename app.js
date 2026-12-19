@@ -6,7 +6,11 @@ const norm = s => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().trim(
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
 
 let trips = [], cities = [], cityKeys = [], countryList = [], iso = {};
-let view = 'trips', editingId = null, selCountry = null;
+let view = 'trips', tab = 'map', level = 'country', editingId = null, selCountry = null, selRegion = null;
+let regFeats = [], regByCC = {}, manualRegions = [];
+const RKEY = 'here-regions-v1';
+function loadRegions() { try { return JSON.parse(localStorage.getItem(RKEY)) || []; } catch (e) { return []; } }
+function saveRegions() { try { localStorage.setItem(RKEY, JSON.stringify(manualRegions)); } catch (e) {} }
 let dn; try { dn = new Intl.DisplayNames(['es'], { type: 'region' }); } catch (e) { dn = null; }
 const cname = cc => { try { return (dn && dn.of(cc)) || cc; } catch (e) { return cc; } };
 
@@ -32,28 +36,38 @@ function buildMap(t50, t110) {
   feats50 = toFeats(t50); feats110 = toFeats(t110);
   cv = $('#map'); ctx = cv.getContext('2d');
   new ResizeObserver(resize).observe(cv); resize();
-  zoomB = d3.zoom().scaleExtent([1, 60]).on('zoom', onZoom).filter(e => !e.button);
+  zoomB = d3.zoom().scaleExtent([1, 80]).on('zoom', onZoom).filter(e => !e.button);
   d3.select(cv).call(zoomB).on('dblclick.zoom', null);
   cv.addEventListener('pointerdown', e => { auto = false; moved = 0; downPt = [e.offsetX, e.offsetY]; });
   cv.addEventListener('pointermove', e => { if (downPt) moved = Math.max(moved, Math.hypot(e.offsetX - downPt[0], e.offsetY - downPt[1])); });
   cv.addEventListener('pointerup', e => { if (downPt && moved < 6) clickAt(e.offsetX, e.offsetY); downPt = null; });
   $('#zin').onclick = () => d3.select(cv).transition().duration(200).call(zoomB.scaleBy, 1.8);
   $('#zout').onclick = () => d3.select(cv).transition().duration(200).call(zoomB.scaleBy, 1 / 1.8);
-  $('#zreset').onclick = () => { auto = false; d3.select(cv).transition().duration(300).call(zoomB.transform, d3.zoomIdentity); };
+  $('#zreset').onclick = () => { auto = false; d3.select(cv).transition().duration(350).call(zoomB.transform, mode === 'flat' ? flatHome() : d3.zoomIdentity); };
   $('#mode').onclick = () => setMode(mode === 'globe' ? 'flat' : 'globe');
   setMode('flat');
   requestAnimationFrame(loop);
 }
+let flatB = null;
+function flatBase() {
+  if (flatB && flatB.cw === cw && flatB.ch === ch) return flatB.p;
+  const sph = { type: 'Sphere' }, p0 = d3.geoNaturalEarth1().fitSize([cw, ch], sph), b = d3.geoPath(p0).bounds(sph);
+  const k0 = Math.max(cw / (b[1][0] - b[0][0]), ch / (b[1][1] - b[0][1]));
+  const p = d3.geoNaturalEarth1().scale(p0.scale() * k0).translate([cw / 2, ch / 2]);
+  flatB = { cw, ch, p, B: d3.geoPath(p).bounds(sph) }; return p;
+}
+const flatExtent = () => { flatBase(); return flatB.B; };
+function flatHome() { const x = flatBase()([12, 0])[0]; return d3.zoomIdentity.translate(cw / 2 - x, 0); }
 function setMode(m) {
-  mode = m; $('.mapcard').dataset.mode = m; $('#mode').textContent = m === 'globe' ? 'Plano' : 'Globo';
-  d3.select(cv).call(zoomB.transform, d3.zoomIdentity); lastX = 0; lastY = 0; gk = 1;
-  zoomB.translateExtent(m === 'flat' ? [[0, 0], [cw, ch]] : [[-Infinity, -Infinity], [Infinity, Infinity]]);
+  mode = m; $('#mode').textContent = m === 'globe' ? 'Plano' : 'Globo'; gk = 1; lastX = 0; lastY = 0;
+  if (m === 'flat') { zoomB.translateExtent(flatExtent()); d3.select(cv).call(zoomB.transform, flatHome()); }
+  else { zoomB.translateExtent([[-Infinity, -Infinity], [Infinity, Infinity]]); d3.select(cv).call(zoomB.transform, d3.zoomIdentity); }
   dirty = true;
 }
 function resize() {
   const r = cv.getBoundingClientRect(); dpr = window.devicePixelRatio || 1; cw = r.width; ch = r.height;
   cv.width = Math.round(cw * dpr); cv.height = Math.round(ch * dpr);
-  if (zoomB && mode === 'flat') zoomB.translateExtent([[0, 0], [cw, ch]]);
+  if (zoomB && mode === 'flat') zoomB.translateExtent(flatExtent());
   dirty = true;
 }
 function onZoom(e) {
@@ -73,11 +87,15 @@ function makeProj() {
   if (mode === 'globe') {
     return d3.geoOrthographic().translate([cw / 2, ch / 2]).scale(Math.min(cw, ch) / 2 * .9 * gk).rotate([rot[0], rot[1]]).clipAngle(90);
   }
-  const p0 = d3.geoNaturalEarth1().fitSize([cw, ch], { type: 'Sphere' }), s0 = p0.scale(), t0 = p0.translate();
-  return d3.geoNaturalEarth1().scale(s0 * flatT.k).translate([t0[0] * flatT.k + flatT.x, t0[1] * flatT.k + flatT.y]);
+  const base = flatBase(), k = flatT.k, t0 = base.translate();
+  return d3.geoNaturalEarth1().scale(base.scale() * k).translate([t0[0] * k + flatT.x, t0[1] * k + flatT.y]);
 }
-function flyTo(lon, lat) {
-  if (mode !== 'globe') return; auto = false;
+function flyTo(lon, lat, kMin) {
+  auto = false;
+  if (mode === 'flat') {
+    const b = flatBase()([lon, lat]); if (!b) return; const k = Math.max(flatT.k, kMin || 2.5);
+    d3.select(cv).transition().duration(650).call(zoomB.transform, d3.zoomIdentity.translate(cw / 2 - k * b[0], ch * .36 - k * b[1]).scale(k)); return;
+  }
   const from = rot.slice(), to = [-lon, -lat], t0 = performance.now();
   flyAnim = now => { const k = Math.min(1, (now - t0) / 700), e = k < .5 ? 2 * k * k : 1 - Math.pow(-2 * k + 2, 2) / 2;
     let dl = ((to[0] - from[0] + 540) % 360) - 180; rot[0] = from[0] + dl * e; rot[1] = from[1] + (to[1] - from[1]) * e; dirty = true; if (k >= 1) flyAnim = null; };
@@ -111,6 +129,23 @@ function routeLines() {
 function originPins() {
   const seen = new Map(); trips.forEach(t => { const c = coordsOf(t.orig); if (c) seen.set(t.orig.name + t.orig.cc, c); }); return [...seen.values()];
 }
+function buildRegions(topo) {
+  const o = topo.objects[Object.keys(topo.objects)[0]];
+  regFeats = topojson.feature(topo, o).features; regByCC = {};
+  regFeats.forEach(f => { const p = f.properties; f.cc = p.iso_a2 && p.iso_a2 !== '-1' ? p.iso_a2 : null; f.rid = (p.iso_3166_2 && p.iso_3166_2[0] !== '-') ? p.iso_3166_2 : f.cc + ':' + p.name; if (f.cc) (regByCC[f.cc] ||= []).push(f); });
+}
+const regionCache = new Map();
+function regionAt(lon, lat, cc) {
+  const k = lon + ',' + lat + cc; if (regionCache.has(k)) return regionCache.get(k);
+  const list = regByCC[cc] || []; let f = list.find(f => d3.geoContains(f, [lon, lat])) || null;
+  if (!f && list.length) { let best = 1e9; list.forEach(r => { const d = d3.geoDistance(d3.geoCentroid(r), [lon, lat]); if (d < best) { best = d; f = r; } }); if (best > .35) f = null; }
+  regionCache.set(k, f); return f;
+}
+function visitedRegions() {
+  const s = new Set(manualRegions.map(r => r.rid));
+  trips.forEach(t => { if (t.lat != null && t.lon != null) { const f = regionAt(t.lon, t.lat, t.cc); if (f) s.add(f.rid); } });
+  return s;
+}
 let PAL = {};
 function readPal() { const s = getComputedStyle(document.documentElement), g = n => s.getPropertyValue(n).trim(); PAL = { ocean1: g('--ocean1'), ocean2: g('--ocean2'), land: g('--land'), border: g('--border'), visited: g('--visited'), vglow: g('--vglow'), glow: g('--glow'), stars: g('--stars') === '1', route: g('--route'), pin: g('--pin'), grat: g('--grat') }; dirty = true; }
 matchMedia('(prefers-color-scheme: dark)').addEventListener('change', readPal);
@@ -131,18 +166,31 @@ function draw(ts) {
     ctx.beginPath(); path(sphere); ctx.fillStyle = o; ctx.fill(); ctx.restore();
   } else {
     const o = ctx.createLinearGradient(0, 0, 0, ch); o.addColorStop(0, PAL.ocean1); o.addColorStop(1, PAL.ocean2);
-    ctx.beginPath(); path(sphere); ctx.fillStyle = o; ctx.fill();
+    ctx.fillStyle = o; ctx.fillRect(0, 0, cw, ch);
   }
   ctx.beginPath(); path(d3.geoGraticule10()); ctx.strokeStyle = PAL.grat; ctx.lineWidth = .6; ctx.stroke();
-  ctx.beginPath(); feats.forEach(f => { if (!visited.has(f.cc)) path(f); }); ctx.fillStyle = PAL.land; ctx.fill();
-  ctx.strokeStyle = PAL.border; ctx.lineWidth = .5; ctx.stroke();
-  ctx.save(); ctx.shadowColor = PAL.vglow; ctx.shadowBlur = 8;
-  ctx.beginPath(); feats.forEach(f => { if (visited.has(f.cc)) path(f); }); ctx.fillStyle = PAL.visited; ctx.fill(); ctx.restore();
-  ctx.beginPath(); feats.forEach(f => { if (visited.has(f.cc)) path(f); }); ctx.strokeStyle = 'rgba(255,255,255,.7)'; ctx.lineWidth = .8; ctx.stroke();
-  if (selCountry) { ctx.beginPath(); feats.forEach(f => { if (f.cc === selCountry) path(f); }); ctx.strokeStyle = '#fff'; ctx.lineWidth = 2.2; ctx.stroke(); }
+  const zk = globe ? gk : flatT.k;
+  if (level === 'region' && regFeats.length) {
+    const vr = visitedRegions(), vcc = new Set(); regFeats.forEach(f => { if (vr.has(f.rid)) vcc.add(f.cc); });
+    const pale = new Set([...visited].filter(cc => !vcc.has(cc)));
+    ctx.beginPath(); feats.forEach(f => { if (!pale.has(f.cc)) path(f); }); ctx.fillStyle = PAL.land; ctx.fill(); ctx.strokeStyle = PAL.border; ctx.lineWidth = .6; ctx.stroke();
+    if (pale.size) { ctx.save(); ctx.globalAlpha = .38; ctx.beginPath(); feats.forEach(f => { if (pale.has(f.cc)) path(f); }); ctx.fillStyle = PAL.visited; ctx.fill(); ctx.restore(); ctx.beginPath(); feats.forEach(f => { if (pale.has(f.cc)) path(f); }); ctx.strokeStyle = PAL.border; ctx.lineWidth = .6; ctx.stroke(); }
+    ctx.beginPath(); regFeats.forEach(f => { if (f.cc && (visited.has(f.cc) || zk >= 3)) path(f); }); ctx.strokeStyle = PAL.border; ctx.lineWidth = .45; ctx.stroke();
+    ctx.save(); ctx.shadowColor = PAL.vglow; ctx.shadowBlur = 8;
+    ctx.beginPath(); regFeats.forEach(f => { if (vr.has(f.rid)) path(f); }); ctx.fillStyle = PAL.visited; ctx.fill(); ctx.restore();
+    ctx.beginPath(); regFeats.forEach(f => { if (vr.has(f.rid)) path(f); }); ctx.strokeStyle = 'rgba(255,255,255,.7)'; ctx.lineWidth = .6; ctx.stroke();
+    if (selRegion) { ctx.beginPath(); regFeats.forEach(f => { if (f.rid === selRegion) path(f); }); ctx.strokeStyle = '#fff'; ctx.lineWidth = 2.2; ctx.stroke(); }
+  } else {
+    ctx.beginPath(); feats.forEach(f => { if (!visited.has(f.cc)) path(f); }); ctx.fillStyle = PAL.land; ctx.fill();
+    ctx.strokeStyle = PAL.border; ctx.lineWidth = .5; ctx.stroke();
+    ctx.save(); ctx.shadowColor = PAL.vglow; ctx.shadowBlur = 8;
+    ctx.beginPath(); feats.forEach(f => { if (visited.has(f.cc)) path(f); }); ctx.fillStyle = PAL.visited; ctx.fill(); ctx.restore();
+    ctx.beginPath(); feats.forEach(f => { if (visited.has(f.cc)) path(f); }); ctx.strokeStyle = 'rgba(255,255,255,.7)'; ctx.lineWidth = .8; ctx.stroke();
+  }
+  if (selCountry && level !== 'region') { ctx.beginPath(); feats.forEach(f => { if (f.cc === selCountry) path(f); }); ctx.strokeStyle = '#fff'; ctx.lineWidth = 2.2; ctx.stroke(); }
   const rl = routeLines();
   if (rl.length) { ctx.beginPath(); rl.forEach(c => path({ type: 'LineString', coordinates: c })); ctx.strokeStyle = PAL.route; ctx.lineWidth = 1.5; ctx.setLineDash([3, 5]); ctx.lineCap = 'round'; ctx.stroke(); ctx.setLineDash([]); }
-  const ctr = globe ? [-rot[0], -rot[1]] : null, rad = Math.max(4, Math.min(8, 3.5 + Math.sqrt(globe ? gk : flatT.k)));
+  const ctr = globe ? [-rot[0], -rot[1]] : null, rad = Math.max(4, Math.min(8, 3.5 + Math.sqrt(zk)));
   cityPins().forEach(t => {
     if (globe && d3.geoDistance(ctr, [t.lon, t.lat]) > Math.PI / 2 - .02) return;
     const p = proj([t.lon, t.lat]); if (!p) return;
@@ -162,14 +210,17 @@ function clickAt(x, y) {
   if (hit) { showCity(hit); return; }
   const ll = curProj.invert([x, y]); if (!ll || !isFinite(ll[0])) return;
   const f = feats50.find(f => f.cc && d3.geoContains(f, ll));
-  if (f) pickCountry(f.cc, true);
+  if (!f) return;
+  if (level === 'region' && regByCC[f.cc]) { const r = regByCC[f.cc].find(r => d3.geoContains(r, ll)); if (r) { pickRegion(r); return; } }
+  pickCountry(f.cc, true);
 }
 
 // ---------- datos derivados ----------
-const visitedSet = () => new Set(trips.map(t => t.cc));
+const visitedSet = () => new Set([...trips.map(t => t.cc), ...manualRegions.map(r => r.cc)]);
 function stats() {
   const c = visitedSet().size;
   const ci = new Set(trips.filter(t => t.kind === 'city').map(t => t.name + t.cc)).size;
+  const nreg = regFeats.length ? visitedRegions().size : 0;
   let km = 0; trips.forEach(t => { km += tripKm(t) || 0; });
   const kmTxt = km >= 1000 ? Math.round(km / 1000) + ' mil' : Math.round(km);
   const TIERS = [[0, 'Turista'], [3, 'Viajero'], [10, 'Aventurero'], [20, 'Explorador'], [40, 'Globetrotter'], [80, 'Leyenda']];
@@ -179,7 +230,8 @@ function stats() {
   $('#stats').innerHTML = `<div class="mtop"><div><small>Pasajero frecuente</small><div class="tier">${TIERS[ti][1]}</div></div><div class="miles"><small>Kilómetros</small><b>${kmTxt}</b></div></div>
     <div class="tbar"><i style="width:${pct}%"></i></div>
     <div class="tmeta"><span>${Math.min(100, Math.round(c / 195 * 100))}% del mundo</span><span>${nxt ? `${nxt[0] - c} ${nxt[0] - c === 1 ? 'país' : 'países'} para ${nxt[1]}` : 'Nivel máximo'}</span></div>
-    <div class="kpis"><div><b>${c}</b><small>Países</small></div><div><b>${ci}</b><small>Ciudades</small></div><div><b>${trips.length}</b><small>Viajes</small></div></div>${laps ? `<div class="tmeta" style="margin-top:10px"><span>≈ ${laps}</span></div>` : ''}`;
+    <div class="kpis"><div><b>${c}</b><small>Países</small></div><div><b>${nreg}</b><small>Regiones</small></div><div><b>${ci}</b><small>Ciudades</small></div><div><b>${trips.length}</b><small>Viajes</small></div></div>${laps ? `<div class="tmeta" style="margin-top:10px"><span>≈ ${laps}</span></div>` : ''}`;
+  $('#chips').innerHTML = `<span class="pill glass"><b>${c}</b>${c === 1 ? 'país' : 'países'}</span><span class="pill glass"><b>${nreg}</b>${nreg === 1 ? 'región' : 'regiones'}</span><span class="pill glass"><b>${kmTxt}</b>km</span>`;
 }
 
 // ---------- listas ----------
@@ -194,7 +246,7 @@ const PLANE = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 16v-2l-8
 const code3 = s => (norm(s).replace(/[^a-z]/g, '') + 'xxx').slice(0, 3).toUpperCase();
 function bars(id) {
   let h = 7; for (const c of String(id)) h = (h * 33 + c.charCodeAt(0)) >>> 0;
-  let x = 0, out = ''; while (x < 58) { h = (h * 1103515245 + 12345) >>> 0; const w = 1 + (h >> 8) % 3, gap = 1 + (h >> 12) % 2; out += `<rect x="${x}" y="0" width="${w}" height="26"/>`; x += w + gap; }
+  let x = 0, out = ''; while (x < 58) { h = (h * 1103515245 + 12345) >>> 0; const w = 1 + (h >>> 8) % 3, gap = 1 + (h >>> 12) % 2; out += `<rect x="${x}" y="0" width="${w}" height="26"/>`; x += w + gap; }
   return `<svg class="bc" viewBox="0 0 58 26" aria-hidden="true">${out}</svg>`;
 }
 const shortD = d => d ? new Date(d + 'T12:00:00').toLocaleDateString('es', { day: '2-digit', month: 'short' }).replace('.', '').toUpperCase() : '—';
@@ -237,12 +289,32 @@ const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;'
 function refresh() { stats(); requestDraw(); renderList(); }
 
 // ---------- info bajo el mapa ----------
-function setInfo(html, btnLabel, fn) {
+function setInfo(html, btns, fn) {
   const el = $('#info'); el.innerHTML = `<span>${html}</span>`;
-  if (btnLabel) { const b = document.createElement('button'); b.className = 'ghost'; b.textContent = btnLabel; b.onclick = fn; el.appendChild(b); }
+  if (typeof btns === 'string') btns = [[btns, fn]];
+  if (btns && btns.length) { const d = document.createElement('div'); d.className = 'btns'; btns.forEach(([l, f, alt]) => { const b = document.createElement('button'); if (alt) b.className = 'alt'; b.textContent = l; b.onclick = f; d.appendChild(b); }); el.appendChild(d); }
+}
+function pickRegion(r) {
+  selRegion = r.rid; selCountry = r.cc; requestDraw();
+  const manual = manualRegions.some(m => m.rid === r.rid), auto = !manual && visitedRegions().has(r.rid);
+  const nm = `<strong>${esc(r.properties.name)}</strong>, ${esc(cname(r.cc))}`;
+  const add = ['Añadir viaje', () => openDialog(null, { kind: 'country', name: cname(r.cc), cc: r.cc })];
+  if (manual) setInfo(nm + ' · marcada a mano', [['Quitar', () => toggleRegion(r), true], add]);
+  else if (auto) setInfo(nm + ' · visitada en tus viajes', [add]);
+  else setInfo(nm + ' · sin visitar', [['Marcar visitada', () => toggleRegion(r)]]);
+}
+function toggleRegion(r) {
+  const i = manualRegions.findIndex(m => m.rid === r.rid);
+  if (i >= 0) manualRegions.splice(i, 1); else manualRegions.push({ rid: r.rid, name: r.properties.name, cc: r.cc });
+  saveRegions(); refresh(); pickRegion(r);
+}
+function setLevel(l) {
+  level = l; selRegion = null;
+  $('#lv-country').setAttribute('aria-pressed', l === 'country'); $('#lv-region').setAttribute('aria-pressed', l === 'region');
+  setInfo(l === 'region' ? 'Toca una región para marcarla como visitada.' : 'Toca un país o una ciudad del mapa.'); requestDraw();
 }
 function pickCountry(cc, fromMap) {
-  selCountry = cc; requestDraw(); const f = feats50.find(x => x.cc === cc); if (f && !fromMap) { const c = d3.geoCentroid(f); flyTo(c[0], c[1]); }
+  selCountry = cc; selRegion = null; requestDraw(); const f = feats50.find(x => x.cc === cc); if (f && !fromMap) { const c = d3.geoCentroid(f); flyTo(c[0], c[1], 3); }
   const n = trips.filter(t => t.cc === cc).length;
   setInfo(`<strong>${esc(cname(cc))}</strong> · ${n ? n + (n === 1 ? ' viaje' : ' viajes') : 'sin visitar'}`, 'Añadir viaje', () => openDialog(null, { kind: 'country', name: cname(cc), cc }));
 }
@@ -324,17 +396,21 @@ dlg.addEventListener('click', e => { if (e.target === dlg) dlg.close(); });
 
 // ---------- eventos globales ----------
 $('#add').onclick = () => openDialog(null, null);
-$('#add2').onclick = () => openDialog(null, null);
 $('#list').addEventListener('click', e => {
   const b = e.target.closest('.pass,.tile'); if (!b) return;
-  if (b.dataset.id) openDialog(b.dataset.id); else { pickCountry(b.dataset.cc); window.scrollTo({ top: 0, behavior: 'smooth' }); }
+  if (b.dataset.id) openDialog(b.dataset.id); else { setTab('map'); pickCountry(b.dataset.cc); }
 });
-function setView(v) { view = v; $('#tab-trips').setAttribute('aria-selected', v === 'trips'); $('#tab-countries').setAttribute('aria-selected', v === 'countries'); renderList(); }
-$('#tab-trips').onclick = () => setView('trips');
-$('#tab-countries').onclick = () => setView('countries');
+function setTab(t) {
+  tab = t; document.querySelectorAll('.tabbar button').forEach(b => b.setAttribute('aria-selected', b.dataset.tab === t));
+  const p = $('#panel'); p.hidden = t === 'map';
+  if (t !== 'map') { view = t; $('#ptitle').textContent = t === 'trips' ? 'Mis vuelos' : 'Destinos'; renderList(); p.scrollTop = 0; }
+}
+document.querySelectorAll('.tabbar button').forEach(b => b.onclick = () => setTab(b.dataset.tab));
+$('#lv-country').onclick = () => setLevel('country');
+$('#lv-region').onclick = () => setLevel('region');
 
 $('#export').onclick = () => {
-  const blob = new Blob([JSON.stringify({ app: 'mapamundi', version: 1, trips }, null, 1)], { type: 'application/json' });
+  const blob = new Blob([JSON.stringify({ app: 'here', version: 2, trips, regions: manualRegions }, null, 1)], { type: 'application/json' });
   const a = document.createElement('a'); a.href = URL.createObjectURL(blob);
   a.download = 'mapamundi-' + new Date().toISOString().slice(0, 10) + '.json'; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
 };
@@ -346,18 +422,20 @@ $('#file').onchange = async e => {
     if (!Array.isArray(arr)) throw 0;
     const ok = arr.filter(t => t && t.cc && t.name).map(t => ({ id: t.id || uid(), kind: t.kind === 'city' ? 'city' : 'country', name: String(t.name), cc: String(t.cc), lat: t.lat, lon: t.lon, from: t.from || '', to: t.to || '', note: t.note || '', orig: t.orig && t.orig.cc ? t.orig : null, round: !!t.round }));
     const has = new Set(trips.map(t => t.id));
-    trips = trips.concat(ok.filter(t => !has.has(t.id))); save(); refresh();
+    trips = trips.concat(ok.filter(t => !has.has(t.id)));
+    if (Array.isArray(d.regions)) { const hr = new Set(manualRegions.map(r => r.rid)); d.regions.filter(r => r && r.rid && r.cc && !hr.has(r.rid)).forEach(r => manualRegions.push({ rid: String(r.rid), name: String(r.name || ''), cc: String(r.cc) })); saveRegions(); }
+    save(); refresh();
     setInfo(`Importados ${ok.length} viajes.`);
   } catch (err) { setInfo('El archivo no es una copia válida.'); }
   e.target.value = '';
 };
 
 // ---------- arranque ----------
-trips = load();
-Promise.all(['data/countries.json', 'data/cities.json', 'data/iso.json', 'data/countries110.json'].map(u => fetch(u).then(r => r.json()))).then(([topo, cs, isoMap, topo110]) => {
+trips = load(); manualRegions = loadRegions();
+Promise.all(['data/countries.json', 'data/cities.json', 'data/iso.json', 'data/countries110.json', 'data/admin1.json'].map(u => fetch(u).then(r => r.json()))).then(([topo, cs, isoMap, topo110, adm]) => {
   iso = isoMap; cities = cs; cityKeys = cs.map(c => norm(c[0]));
   const codes = new Set(Object.values(iso)); codes.add('XK');
   countryList = [...codes].map(cc => ({ cc, name: cname(cc), key: norm(cname(cc)) }));
-  buildMap(topo, topo110); refresh();
+  buildRegions(adm); buildMap(topo, topo110); refresh();
 }).catch(() => { $('#info').textContent = 'No se pudieron cargar los datos del mapa. Abre la app desde un servidor web (no desde un archivo local).'; });
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
