@@ -4,87 +4,87 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,maximum-scale=1">
 <title>Here</title>
-<meta name="description" content="Tu mapa de viajes a pantalla completa: países y regiones visitados, ciudades, fechas y tarjetas de embarque, sin límite de tiempo.">
-<meta name="theme-color" content="#EAF0F7">
+<meta name="description" content="Tu mapa de viajes: países y regiones visitados, ciudades, fechas y tarjetas de embarque, sin límite de tiempo.">
+<meta name="theme-color" content="#05080F">
+<meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Here">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <link rel="manifest" href="manifest.json">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="icon-180.png">
-<link rel="stylesheet" href="style.css">
+<link rel="preload" href="fonts/ibm-plex-sans-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="fonts/ibm-plex-sans-latin-600-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="style.css?v=10">
 </head>
-<body>
+<body class="onmap">
 <canvas id="gl" aria-hidden="true"></canvas>
-<canvas id="map" role="img" aria-label="Mapa del mundo con los países y regiones visitados"></canvas>
+<canvas id="map" role="img" aria-label="Mapa del mundo con los países y regiones visitados. La lista completa está en la pestaña Destinos."></canvas>
 
 <div class="hud">
-  <div class="brand glass"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 16v-2l-8-5V3.5a1.5 1.5 0 0 0-3 0V9l-8 5v2l8-2.5V19l-2 1.5V22l3.5-1 3.5 1v-1.5L13 19v-5.5z"/></svg>HERE</div>
+  <div class="brand glass"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 16v-2l-8-5V3.5a1.5 1.5 0 0 0-3 0V9l-8 5v2l8-2.5V19l-2 1.5V22l3.5-1 3.5 1v-1.5L13 19v-5.5z"/></svg><span>HERE</span></div>
   <div class="lvseg glass" role="group" aria-label="Nivel del mapa">
     <button id="lv-country" aria-pressed="true">Países</button>
     <button id="lv-region" aria-pressed="false">Regiones</button>
   </div>
-  <button id="mode" class="glass" aria-label="Cambiar entre globo y plano">Globo</button>
+  <button id="mode" class="glass" aria-label="Ver mapa plano"></button>
 </div>
-<div class="chips" id="chips" aria-live="polite"></div>
+<button class="chips" id="chips" aria-label="Ver mis estadísticas"></button>
 
-<div class="zoombtns glass">
-  <button id="zin" aria-label="Acercar">+</button>
-  <button id="zout" aria-label="Alejar">−</button>
-  <button id="zreset" aria-label="Ver todo el mundo">⤢</button>
+<div class="dock" id="dock">
+  <div class="zoombtns glass">
+    <button id="zin" aria-label="Acercar"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>
+    <button id="zout" aria-label="Alejar"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"/></svg></button>
+    <button id="zreset" aria-label="Ver todo el mundo"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button>
+  </div>
+  <div class="info glass" id="info" role="status">Cargando el mapa…</div>
 </div>
-<div class="info glass" id="info">Toca un país o una ciudad del mapa.</div>
-<button class="fab" id="add" aria-label="Añadir viaje">+</button>
 
 <section class="panel" id="panel" hidden>
+  <header class="phead"><h1 class="ptitle" id="ptitle">Mis vuelos</h1></header>
   <div class="wrap">
-    <h1 class="ptitle" id="ptitle">Mis vuelos</h1>
-    <div class="member" id="stats" aria-live="polite"></div>
+    <div class="member" id="stats"></div>
     <main id="list" class="list"></main>
     <footer class="foot">
       <button id="export" class="link">Exportar copia</button>
-      <span>·</span>
       <button id="import" class="link">Importar copia</button>
-      <input type="file" id="file" accept="application/json" hidden>
-      <p>Tus viajes se guardan solo en este navegador.<br>Exporta una copia de vez en cuando.</p>
+      <input type="file" id="file" accept="application/json,.json" hidden>
+      <p id="backup"></p>
     </footer>
   </div>
 </section>
 
-<div id="toast" class="toast glass" role="status" hidden></div>
+<button class="fab" id="add" aria-label="Añadir viaje"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>
+<div id="toast" class="toast" role="status" hidden></div>
 
 <nav class="tabbar" aria-label="Secciones">
-  <button data-tab="map" aria-selected="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm6.9 9h-3a15 15 0 0 0-1.2-5A8 8 0 0 1 18.9 11zM12 4c.8 1 1.9 3.2 2.2 7H9.8C10.1 7.2 11.2 5 12 4zM4.3 13h3a15 15 0 0 0 1.2 5A8 8 0 0 1 4.3 13zm3-2h-3a8 8 0 0 1 4.2-5 15 15 0 0 0-1.2 5zM12 20c-.8-1-1.9-3.2-2.2-7h4.4c-.3 3.800-1.400 6-2.200 7zm2.700-2a15 15 0 0 0 1.200-5h3a8 8 0 0 1-4.200 5z"/></svg>Mapa</button>
-  <button data-tab="trips" aria-selected="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 16v-2l-8-5V3.5a1.5 1.5 0 0 0-3 0V9l-8 5v2l8-2.5V19l-2 1.5V22l3.5-1 3.5 1v-1.5L13 19v-5.5z"/></svg>Vuelos</button>
-  <button data-tab="countries" aria-selected="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2a7 7 0 0 0-7 7c0 5 7 13 7 13s7-8 7-13a7 7 0 0 0-7-7zm0 9.500A2.500 2.500 0 1 1 12 6.500a2.500 2.500 0 0 1 0 5z"/></svg>Destinos</button>
+  <button data-tab="map" aria-current="page"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.600 2.600 3.900 5.600 3.900 9s-1.300 6.400-3.900 9c-2.600-2.600-3.900-5.600-3.900-9S9.400 5.600 12 3z"/></svg>Mapa</button>
+  <button data-tab="trips"><svg class="fill" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 16v-2l-8-5V3.5a1.5 1.5 0 0 0-3 0V9l-8 5v2l8-2.5V19l-2 1.5V22l3.5-1 3.5 1v-1.5L13 19v-5.5z"/></svg>Vuelos</button>
+  <button data-tab="countries"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21.500s7-7.300 7-12.200a7 7 0 0 0-14 0c0 4.900 7 12.200 7 12.200z"/><circle cx="12" cy="9.300" r="2.500"/></svg>Destinos</button>
 </nav>
 
-<dialog id="dlg" class="sheet">
-  <form id="form" method="dialog" autocomplete="off">
-    <div class="grab"></div>
-    <div class="bar">
-      <button type="button" id="cancel" class="link">Cancelar</button>
-      <h2 id="dlgtitle">Nuevo viaje</h2>
-      <button type="submit" id="save" class="link bold">Guardar</button>
+<dialog id="dlg" class="sheet" aria-labelledby="dlgtitle">
+  <form id="form" method="dialog" autocomplete="off" novalidate>
+    <div class="shead" id="shead">
+      <div class="grab"></div>
+      <div class="bar">
+        <button type="button" id="cancel" class="link">Cancelar</button>
+        <h2 id="dlgtitle">Nuevo viaje</h2>
+        <button type="submit" id="save" class="link bold">Guardar</button>
+      </div>
     </div>
     <div class="group">
-      <div class="rw">
-        <span class="lb">Origen</span>
-        <div class="search"><input id="qo" type="text" placeholder="Ciudad de salida" enterkeyhint="search"></div>
-        <div id="chipo" class="chip" hidden></div>
-      </div>
-      <ul id="reso" class="res" hidden></ul>
-      <div class="rw">
-        <span class="lb">Destino</span>
-        <div class="search"><input id="q" type="text" placeholder="Ciudad o país" enterkeyhint="search"></div>
-        <div id="chip" class="chip" hidden></div>
-      </div>
+      <div class="rw"><label class="lb" for="q">Destino</label><input id="q" type="text" placeholder="Ciudad o país" enterkeyhint="search" autocorrect="off" spellcheck="false"><div id="chip" class="chip" hidden></div></div>
       <ul id="res" class="res" hidden></ul>
+      <div class="rw"><label class="lb" for="qo">Origen</label><input id="qo" type="text" placeholder="Ciudad de salida" enterkeyhint="search" autocorrect="off" spellcheck="false"><div id="chipo" class="chip" hidden></div></div>
+      <ul id="reso" class="res" hidden></ul>
+      <div class="rw"><label class="lb wide" for="round">Ida y vuelta</label><output id="kmprev" class="km"></output><input id="round" class="sw" type="checkbox" role="switch" checked></div>
     </div>
     <div class="group">
-      <div class="rw"><label class="lb" for="from">Salida</label><input id="from" type="date" min="1900-01-01"></div>
-      <div class="rw"><label class="lb" for="to">Regreso</label><input id="to" type="date" min="1900-01-01"></div>
-      <div class="rw"><label class="lb wide" for="round">Ida y vuelta</label><input id="round" class="sw" type="checkbox" role="switch" checked></div>
+      <div class="rw"><span class="lb" id="dlb">Fecha</span><div class="seg" role="group" aria-labelledby="dlb"><button type="button" id="d-exact" aria-pressed="true">Exacta</button><button type="button" id="d-year" aria-pressed="false">Solo el año</button></div></div>
+      <div class="rw dx"><label class="lb" for="from">Salida</label><input id="from" type="date" min="1900-01-01" max="2100-12-31"></div>
+      <div class="rw dx"><label class="lb" for="to">Regreso</label><input id="to" type="date" min="1900-01-01" max="2100-12-31"></div>
+      <div class="rw dy" hidden><label class="lb" for="yr">Año</label><input id="yr" type="text" inputmode="numeric" maxlength="4" placeholder="Por ejemplo, 1998"></div>
     </div>
     <div class="group">
       <div class="rw"><label class="lb" for="note">Nota</label><input id="note" type="text" maxlength="200" placeholder="Opcional"></div>
@@ -94,8 +94,8 @@
   </form>
 </dialog>
 
-<script src="lib/d3.min.js"></script>
-<script src="lib/topojson-client.min.js"></script>
-<script src="app.js"></script>
+<script src="lib/d3.min.js?v=10" defer></script>
+<script src="lib/topojson-client.min.js?v=10" defer></script>
+<script src="app.js?v=10" defer></script>
 </body>
 </html>

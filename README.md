@@ -11,4 +11,12 @@ Funciona sin servidor ni cuentas: los datos se guardan en el navegador de cada p
 
 Datos: mapa de Natural Earth (dominio público) vía world-atlas, ciudades de GeoNames (CC BY 4.0, vía all-the-cities).
 
-Imágenes de la Tierra: NASA Blue Marble y Black Marble (dominio público), vía el paquete three-globe (MIT).
+## Publicar una versión nueva
+Subir `V` en `sw.js` y los `?v=` de `index.html` al mismo número. Si no coinciden, la app no funciona sin conexión.
+
+## Datos y licencias
+- Imágenes de la Tierra: NASA Blue Marble y Black Marble (dominio público), vía three-globe (MIT).
+- Países, regiones y nombres en español: Natural Earth (dominio público), world-atlas.
+- Ciudades: GeoNames (CC BY 4.0), modificado. Aeropuertos: OurAirports (dominio público).
+- Continentes y países soberanos: mledoze/countries (ODbL).
+- Tipografía: IBM Plex (SIL OFL). Librerías: D3 y topojson-client (ISC).
