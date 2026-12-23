@@ -15,29 +15,28 @@
 <link rel="apple-touch-icon" href="icon-180.png">
 <link rel="preload" href="fonts/ibm-plex-sans-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="fonts/ibm-plex-sans-latin-600-normal.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="style.css?v=10">
+<link rel="stylesheet" href="style.css?v=11">
 </head>
 <body class="onmap">
 <canvas id="gl" aria-hidden="true"></canvas>
 <canvas id="map" role="img" aria-label="Mapa del mundo con los países y regiones visitados. La lista completa está en la pestaña Destinos."></canvas>
 
 <div class="hud">
-  <div class="brand glass"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 16v-2l-8-5V3.5a1.5 1.5 0 0 0-3 0V9l-8 5v2l8-2.5V19l-2 1.5V22l3.5-1 3.5 1v-1.5L13 19v-5.5z"/></svg><span>HERE</span></div>
+  <button class="sum" id="chips" aria-label="Ver mis estadísticas"></button>
+  <div class="ctls">
+    <button id="mode" class="ctl glass" aria-label="Ver mapa plano"></button>
+    <button id="zreset" class="ctl glass" aria-label="Ver todo el mundo"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button>
+    <button id="zin" class="ctl glass mouse" aria-label="Acercar"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>
+    <button id="zout" class="ctl glass mouse" aria-label="Alejar"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"/></svg></button>
+  </div>
+</div>
+
+<div class="dock" id="dock">
+  <div class="info" id="info" role="status">Cargando el mapa…</div>
   <div class="lvseg glass" role="group" aria-label="Nivel del mapa">
     <button id="lv-country" aria-pressed="true">Países</button>
     <button id="lv-region" aria-pressed="false">Regiones</button>
   </div>
-  <button id="mode" class="glass" aria-label="Ver mapa plano"></button>
-</div>
-<button class="chips" id="chips" aria-label="Ver mis estadísticas"></button>
-
-<div class="dock" id="dock">
-  <div class="zoombtns glass">
-    <button id="zin" aria-label="Acercar"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>
-    <button id="zout" aria-label="Alejar"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"/></svg></button>
-    <button id="zreset" aria-label="Ver todo el mundo"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button>
-  </div>
-  <div class="info glass" id="info" role="status">Cargando el mapa…</div>
 </div>
 
 <section class="panel" id="panel" hidden>
@@ -94,8 +93,8 @@
   </form>
 </dialog>
 
-<script src="lib/d3.min.js?v=10" defer></script>
-<script src="lib/topojson-client.min.js?v=10" defer></script>
-<script src="app.js?v=10" defer></script>
+<script src="lib/d3.min.js?v=11" defer></script>
+<script src="lib/topojson-client.min.js?v=11" defer></script>
+<script src="app.js?v=11" defer></script>
 </body>
 </html>

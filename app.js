@@ -93,6 +93,8 @@ function bound(o, coords) {                // círculo que contiene la figura: s
   for (const p of pts) m = Math.min(m, p[0] * v[0] + p[1] * v[1] + p[2] * v[2]);
   o.v = v; o.r = Math.acos(clamp(m, -1, 1)); o.c = [Math.atan2(v[0], v[2]) / RAD, Math.asin(clamp(v[1], -1, 1)) / RAD]; return o;
 }
+let ice = [];
+const toIce = topo => topojson.feature(topo, topo.objects.countries).features.filter(f => f.properties.name === 'Antarctica').map(f => bound(f, f.geometry.coordinates));
 const toFeats = topo => topojson.feature(topo, topo.objects.countries).features.filter(f => f.properties.name !== 'Antarctica').map(f => { f.cc = f.properties.name === 'Kosovo' ? 'XK' : iso[String(f.id).padStart(3, '0')]; return bound(f, f.geometry.coordinates); });
 const toLines = topo => topojson.mesh(topo, topo.objects.countries, (a, b) => a !== b).coordinates.map(c => bound({ type: 'LineString', coordinates: c }, c));
 function buildRegions(topo) {
@@ -184,7 +186,7 @@ function onZoom(e) {
     }
     lastX = t.x; lastY = t.y;
   }
-  flatT = t; touch();
+  flatT = t; document.body.classList.toggle('zoomed', t.k > 1.08); touch();
 }
 function makeProj() {
   if (mode === 'globe') return d3.geoOrthographic().translate([cw / 2, cy]).scale(globeR()).rotate([rot[0], rot[1]]).clipAngle(90).precision(.6);
@@ -213,10 +215,10 @@ function loop(ts) {                        // solo corre mientras hay algo que m
   if (flyAnim) flyAnim(ts);
   if (inertia) { rot[0] += vel[0] * dt; rot[1] = clamp(rot[1] + vel[1] * dt, -90, 90); const dk = Math.pow(.02, dt / 1000); vel[0] *= dk; vel[1] *= dk; if (Math.hypot(...vel) < .003) inertia = false; touch(); }
   if (auto && ts > autoEnd) auto = false;
-  const spin = auto && mode === 'globe' && !dlg.open; if (spin) { rot[0] += dt * .005; touch(); }
+  const spin = auto && mode === 'globe' && !dlg.open && !selCountry; if (spin) { rot[0] += dt * .005; touch(); }
   if (flight) touch();
   if (dirty) { dirty = false; const moving = performance.now() - lastMove < 120; draw(ts, moving); settled = !moving; }
-  if (!settled) dirty = true;
+  if (!settled || fade < 1) dirty = true;
   if (dirty || flyAnim || inertia || spin || flight) kick();
 }
 
@@ -226,14 +228,14 @@ const VS = `#version 300 es
 in vec2 a;void main(){gl_Position=vec4(a,0.,1.);}`;
 const FS = `#version 300 es
 precision highp float;
-uniform vec2 uRes,uC; uniform float uS,uMode,uNight,uPx,uTW,uDim; uniform mat3 uM; uniform sampler2D uTex; out vec4 o;
+uniform vec2 uRes,uC; uniform float uS,uMode,uNight,uPx,uTW,uFlat; uniform mat3 uM; uniform sampler2D uTex; out vec4 o;
 float h(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
 void main(){
   vec2 p=vec2(gl_FragCoord.x,uRes.y-gl_FragCoord.y);
-  float lon=0.,lat=0.,rim=0.,shade=1.,r=2.,lod=log2(uTW/(6.2831853*uS)); bool inside=false;
+  float lon=0.,lat=0.,rim=0.,lit=1.,r=2.,lod=log2(uTW/(6.2831853*uS)); bool inside=false;
   if(uMode<.5){
     vec2 n=(p-uC)/uS; n.y=-n.y; float r2=dot(n,n); r=sqrt(r2);
-    if(r2<=1.){ inside=true; vec3 v=vec3(n,sqrt(1.-r2)); vec3 w=uM*v; lat=asin(clamp(w.y,-1.,1.)); lon=atan(w.x,w.z); rim=pow(1.-v.z,3.); shade=.78+.22*sqrt(v.z); lod+=.5*log2(1./max(v.z,.1)); }
+    if(r2<=1.){ inside=true; vec3 v=vec3(n,sqrt(1.-r2)); vec3 w=uM*v; lat=asin(clamp(w.y,-1.,1.)); lon=atan(w.x,w.z); rim=pow(1.-v.z,4.); lit=dot(v,normalize(vec3(-.45,.5,.75))); lod+=.5*log2(1./max(v.z,.1)); }
   } else {
     float x=(p.x-uC.x)/uS, y=(uC.y-p.y)/uS, f=clamp(y/1.007226,-1.5708,1.5708),q,q4;
     for(int i=0;i<5;i++){ q=f*f; q4=q*q;
@@ -245,16 +247,18 @@ void main(){
   vec3 col;
   if(inside){
     col=textureLod(uTex,vec2(lon/6.2831853+.5,.5-lat/3.14159265),max(lod,0.)).rgb;
-    float g=dot(col,vec3(.299,.587,.114));
-    col=mix(vec3(g),col,uNight>.5?1.:1.15)*(uNight>.5?1.25:1.04)*uDim;
-    if(uMode<.5){ col*=shade; col+=rim*vec3(.22,.45,1.)*.5*smoothstep(1.,.98,r); }
+    float g=dot(col,vec3(.299,.587,.114)), sea=smoothstep(.0,.10,col.b-max(col.r,col.g*.92));
+    if(uNight>.5){ float warm=smoothstep(.0,.10,col.r-col.b*.72); vec3 base=mix(vec3(g),col,.3)*vec3(.95,1.15,1.5)+vec3(.012,.02,.036); col=mix(base,col*2.1,warm); }
+    else { col=mix(vec3(g),col,.78); col=mix(col*.98,mix(vec3(.035,.085,.16),col*vec3(.55,.62,.7),.38),sea); }
+    col=mix(col,vec3(.047,.086,.145),uFlat);
+    if(uMode<.5) col=col*mix(mix(.42,1.08,smoothstep(-.35,.85,lit)),1.,uFlat)+rim*vec3(.30,.48,.85)*.28;
   }
   if(!inside||(uMode<.5&&r>.995)){
-    vec3 bg=mix(vec3(.012,.02,.05),vec3(.03,.06,.13),p.y/uRes.y);
+    vec3 bg=mix(vec3(.018,.027,.047),vec3(.027,.043,.075),p.y/uRes.y);
     vec2 c=floor(p/(26.*uPx)),d=p/(26.*uPx)-c-.5-.8*(vec2(h(c),h(c+3.))-.5); float s=h(c+9.);
-    float star=smoothstep(.052*s+.012,0.,length(d))*step(.45,h(c+5.))*(.25+.75*h(c+7.));
-    float glow=uMode<.5?pow(max(0.,1.-(r-1.)/.15),3.2):0.;
-    vec3 sky=bg+star*vec3(.85,.92,1.)*(1.-glow)+glow*vec3(.26,.52,1.)*.75;
+    float star=smoothstep(.052*s+.012,0.,length(d))*step(.72,h(c+5.))*(.12+.38*h(c+7.));
+    float glow=uMode<.5?pow(max(0.,1.-(r-1.)/.11),3.):0.;
+    vec3 sky=bg+star*vec3(.85,.92,1.)*(1.-glow)+glow*vec3(.26,.44,.78)*.42;
     col=inside?mix(col,sky,clamp((r-1.)*uS+1.,0.,1.)):sky;
   }
   o=vec4(col,1.);
@@ -272,7 +276,7 @@ function setupGL() {
     if (!gl.getProgramParameter(pr, gl.LINK_STATUS)) return false;
     gl.useProgram(pr); gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer()); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
     const loc = gl.getAttribLocation(pr, 'a'); gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
-    ['uRes', 'uC', 'uS', 'uMode', 'uNight', 'uPx', 'uTW', 'uDim', 'uM', 'uTex'].forEach(n => glU[n] = gl.getUniformLocation(pr, n));
+    ['uRes', 'uC', 'uS', 'uMode', 'uNight', 'uPx', 'uTW', 'uFlat', 'uM', 'uTex'].forEach(n => glU[n] = gl.getUniformLocation(pr, n));
     glTex = gl.createTexture(); texName = null; loadEarth(); return true;
   } catch (e) { console.warn('Mapa sin imagen de satélite:', e.message); return false; }
 }
@@ -292,65 +296,92 @@ function loadEarth() {                     // primero una versión de 45 KB y en
   });
 }
 function basis() { const l = -rot[0] * RAD, z = vec(-rot[0], -rot[1]), x = [Math.cos(l), 0, -Math.sin(l)]; return [x, [z[1] * x[2] - z[2] * x[1], z[2] * x[0] - z[0] * x[2], z[0] * x[1] - z[1] * x[0]], z]; }
+const flatness = zk => { const x = clamp((zk - 2.2) / 3.6, 0, 1); return x * x * (3 - 2 * x); };   // al acercar, la foto deja paso a un mapa nítido
 function drawGL(proj, globe, B, zk) {
   const c = proj.translate(), g = glc.width / cw;
   gl.viewport(0, 0, glc.width, glc.height); gl.uniform2f(glU.uRes, glc.width, glc.height); gl.uniform2f(glU.uC, c[0] * g, c[1] * g); gl.uniform1f(glU.uS, proj.scale() * g);
-  gl.uniform1f(glU.uMode, globe ? 0 : 1); gl.uniform1f(glU.uNight, texName === 'night' ? 1 : 0); gl.uniform1f(glU.uPx, g); gl.uniform1f(glU.uTW, texW); gl.uniform1f(glU.uDim, 1 - .3 * clamp((zk - 4) / 14, 0, 1));
+  gl.uniform1f(glU.uMode, globe ? 0 : 1); gl.uniform1f(glU.uNight, texName === 'night' ? 1 : 0); gl.uniform1f(glU.uPx, g); gl.uniform1f(glU.uTW, texW); gl.uniform1f(glU.uFlat, flatness(zk));
   if (globe) gl.uniformMatrix3fv(glU.uM, false, new Float32Array(B.flat()));
   gl.bindTexture(gl.TEXTURE_2D, glTex); gl.uniform1i(glU.uTex, 0); gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
 }
 const DARK = matchMedia('(prefers-color-scheme: dark)'); DARK.addEventListener('change', () => { loadEarth(); requestDraw(); });
 
+// ---------- trazado rápido ----------
+// Cada contorno guarda sus puntos ya convertidos (vector 3D y plano de Natural Earth): dibujar es solo multiplicar.
+const raw = (l, f) => { const q = f * f, p = q * q; return [l * (.8707 - .131979 * q + p * (-.013791 + p * (.003971 * q - .001529 * p))), f * (1.007226 + q * (.015085 + p * (-.044475 + .028874 * q - .005916 * p)))]; };
+function rings(f) {
+  if (f.q) return f.q; const g = f.geometry || f, out = [], add = c => { const d = new Float32Array(c.length * 5); c.forEach((p, i) => { d.set(vec(p[0], p[1]), i * 5); d.set(raw(p[0] * RAD, p[1] * RAD), i * 5 + 3); }); out.push(d); };
+  if (g.type === 'Polygon') g.coordinates.forEach(add); else if (g.type === 'MultiPolygon') g.coordinates.forEach(p => p.forEach(add)); else add(g.coordinates);
+  f.q = out; f.open = g.type === 'LineString'; return out;
+}
+function tracer(proj, B, moving) {
+  const [ox, oy] = proj.translate(), R = proj.scale(), min = moving ? 1.6 : .45;
+  if (!B) return f => { for (const d of rings(f)) { let lx = 1e9, ly = 0; const n = d.length; for (let i = 0; i < n; i += 5) { const x = ox + R * d[i + 3], y = oy - R * d[i + 4], dx = x - lx, dy = y - ly; if (i === 0) ctx.moveTo(x, y); else if (dx * dx + dy * dy < min && i < n - 5) continue; else ctx.lineTo(x, y); lx = x; ly = y; } if (!f.open) ctx.closePath(); } };
+  const [X, Y, Z] = B;
+  return f => {
+    for (const d of rings(f)) {
+      const n = d.length; let lx = 1e9, ly = 0, pen = false;
+      if (!f.open) { let front = false; for (let i = 0; i < n && !front; i += 5) front = d[i] * Z[0] + d[i + 1] * Z[1] + d[i + 2] * Z[2] > 0; if (!front) continue; }
+      for (let i = 0; i < n; i += 5) {
+        const a = d[i], b = d[i + 1], c = d[i + 2]; let u = a * X[0] + b * X[1] + c * X[2], v = a * Y[0] + b * Y[1] + c * Y[2];
+        if (a * Z[0] + b * Z[1] + c * Z[2] < 0) { if (f.open) { pen = false; continue; } const h = Math.hypot(u, v) || 1; u /= h; v /= h; }   // detrás del horizonte: se pega al borde
+        const x = ox + R * u, y = oy - R * v, dx = x - lx, dy = y - ly;
+        if (!pen) { ctx.moveTo(x, y); pen = true; } else if (dx * dx + dy * dy < min && i < n - 5) continue; else ctx.lineTo(x, y); lx = x; ly = y;
+      }
+      if (!f.open) ctx.closePath();
+    }
+  };
+}
+
 // ---------- dibujo ----------
-let labels = [];
+let labels = [], fadeT = -1e9, fade = 1;
 function draw(ts, moving) {
+  fade = REDUCE ? 1 : clamp((performance.now() - fadeT) / 450, 0, 1);
   const globe = mode === 'globe', proj = curProj = makeProj(), path = d3.geoPath(proj, ctx), R = proj.scale(), zk = globe ? gk : flatT.k, img = glOk && texReady;
   const B = globe ? basis() : null, zc = B && B[2], half = Math.hypot(cw / 2, Math.max(cy, ch - cy)), vis = globe ? (R > half ? Math.asin(half / R) : Math.PI / 2) : 0;
   const seen = globe ? f => { const a = vis + f.r; return a >= Math.PI || f.v[0] * zc[0] + f.v[1] * zc[1] + f.v[2] * zc[2] > Math.cos(a); }
     : f => { if (f.r > .6 || Math.abs(f.c[0]) + f.r / RAD > 178) return true; const p = proj(f.c), q = f.r * R * 1.25, qx = q / Math.max(.2, Math.cos(Math.min(1.4, Math.abs(f.c[1] * RAD) + f.r))); return p[0] > -qx && p[0] < cw + qx && p[1] > -q && p[1] < ch + q; };
   const front = globe ? c => { const v = vec(c[0], c[1]); return v[0] * zc[0] + v[1] * zc[1] + v[2] * zc[2] > .02; } : () => true;
-  const trace = list => { ctx.beginPath(); for (const f of list) if (seen(f)) path(f); };
+  const pen = tracer(proj, B, moving), trace = list => { ctx.beginPath(); for (const f of list) if (seen(f)) pen(f); };
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.clearRect(0, 0, cw, ch); ctx.lineJoin = 'round';
 
-  const fine = feats50.length && (zk >= 1.8 || !moving), feats = fine ? feats50 : feats110, lines = fine ? lines50 : lines110;
+  const feats = feats50.length ? feats50 : feats110, lines = feats50.length ? lines50 : lines110;
+  const fl = img ? flatness(zk) : 1;
   if (img) drawGL(proj, globe, B, zk);
-  else {                                   // respaldo sin WebGL
-    ctx.fillStyle = '#081427'; ctx.fillRect(0, 0, cw, ch); ctx.beginPath(); path({ type: 'Sphere' }); ctx.fillStyle = '#0F2C4D'; ctx.fill();
-    trace(feats); ctx.fillStyle = '#3B5B7E'; ctx.fill();
-  }
+  else { ctx.fillStyle = '#060B14'; ctx.fillRect(0, 0, cw, ch); ctx.beginPath(); path({ type: 'Sphere' }); ctx.fillStyle = '#0C1625'; ctx.fill(); }
+  if (fl > .01) { trace(feats.concat(ice)); ctx.fillStyle = `rgba(38,54,74,${fl})`; ctx.fill(); }
   const reg = level === 'region' && regFeats.length;
-  let hot = feats.filter(f => D.visited.has(f.cc)); if (feats === feats110) hot = hot.concat(feats50.filter(f => f.r < .06 && D.visited.has(f.cc) && !hot.some(h => h.cc === f.cc)));
-  const glow = (list, a) => { trace(list); ctx.fillStyle = `rgba(255,107,44,${a})`; ctx.fill(); ctx.strokeStyle = 'rgba(255,140,60,.28)'; ctx.lineWidth = 4; ctx.stroke(); ctx.strokeStyle = '#FFB061'; ctx.lineWidth = 1; ctx.stroke(); };
-  trace(lines); ctx.strokeStyle = `rgba(255,255,255,${zk > 3 ? .5 : .34})`; ctx.lineWidth = zk > 3 ? .9 : .6; ctx.stroke();
+  const hot = feats.filter(f => D.visited.has(f.cc));
+  const paint = (list, k = 1) => { trace(list); ctx.fillStyle = `rgba(255,107,44,${(.6 + .28 * fl) * k * fade})`; ctx.fill(); ctx.strokeStyle = `rgba(255,196,160,${.75 * k})`; ctx.lineWidth = .7; ctx.stroke(); };
+  trace(lines); ctx.strokeStyle = `rgba(255,255,255,${.2 + .1 * fl})`; ctx.lineWidth = .6; ctx.stroke();
   if (reg) {
     const pale = hot.filter(f => !D.regCC.has(f.cc)), some = hot.filter(f => D.regCC.has(f.cc));
-    trace(some); ctx.strokeStyle = 'rgba(255,176,97,.55)'; ctx.lineWidth = .9; ctx.stroke();
-    if (pale.length) { trace(pale); ctx.fillStyle = 'rgba(255,107,44,.24)'; ctx.fill(); ctx.strokeStyle = 'rgba(255,176,97,.6)'; ctx.lineWidth = .8; ctx.stroke(); }
-    ctx.beginPath(); for (const l of regLines) if ((zk >= 5 || D.visited.has(l.cc) || l.cc === selCountry) && seen(l)) path(l); ctx.strokeStyle = 'rgba(255,255,255,.26)'; ctx.lineWidth = .6; ctx.stroke();
-    glow([...D.regions].map(r => regById.get(r)).filter(Boolean), .5);
-  } else glow(hot, .46);
-  const sel = reg && selRegion ? [regById.get(selRegion)].filter(Boolean) : selCountry ? feats.concat(feats === feats110 ? feats50 : []).filter(f => f.cc === selCountry).slice(0, 1) : [];
-  if (sel.length) { trace(sel); ctx.fillStyle = 'rgba(255,255,255,.12)'; ctx.fill(); ctx.strokeStyle = '#fff'; ctx.lineWidth = 2; ctx.stroke(); }
+    trace(some); ctx.fillStyle = 'rgba(255,107,44,.14)'; ctx.fill(); if (pale.length) paint(pale, .38);
+    ctx.beginPath(); for (const l of regLines) if ((zk >= 5 || D.visited.has(l.cc) || l.cc === selCountry) && seen(l)) pen(l); ctx.strokeStyle = 'rgba(255,255,255,.2)'; ctx.lineWidth = .5; ctx.stroke();
+    paint([...D.regions].map(r => regById.get(r)).filter(Boolean));
+  } else paint(hot);
+  const sel = reg && selRegion ? [regById.get(selRegion)].filter(Boolean) : selCountry ? feats.filter(f => f.cc === selCountry) : [];
+  if (sel.length) { trace(sel); ctx.fillStyle = 'rgba(255,255,255,.1)'; ctx.fill(); ctx.strokeStyle = '#fff'; ctx.lineWidth = 1.4; ctx.stroke(); }
 
   // rutas
   const place = w => { const x = B[0][0] * w[0] + B[0][1] * w[1] + B[0][2] * w[2], y = B[1][0] * w[0] + B[1][1] * w[1] + B[1][2] * w[2], z = zc[0] * w[0] + zc[1] * w[1] + zc[2] * w[2], a = w[3]; return [cw / 2 + R * a * x, cy - R * a * y, z > 0 || Math.hypot(x, y) * a > 1]; };
   const route = (r, n = 48) => { if (!globe) { path({ type: 'LineString', coordinates: n < 48 ? [r.a, d3.geoInterpolate(r.a, r.b)(n / 48)] : [r.a, r.b] }); return; } let on = false; for (let i = 0; i <= n; i++) { const p = place(r.pts[i]); if (p[2]) { on ? ctx.lineTo(p[0], p[1]) : ctx.moveTo(p[0], p[1]); } on = p[2]; } };
   ctx.lineCap = 'round';
-  for (const f of [false, true]) { ctx.beginPath(); D.routes.forEach(r => { if (r.fut === f && !(flight && flight.r === r)) route(r); }); ctx.strokeStyle = f ? 'rgba(255,255,255,.7)' : 'rgba(255,220,155,.88)'; ctx.lineWidth = 1.4; ctx.setLineDash(f ? [2, 5] : []); ctx.stroke(); } ctx.setLineDash([]);
+  for (const f of [false, true]) { ctx.beginPath(); D.routes.forEach(r => { if (r.fut === f && !(flight && flight.r === r)) route(r); }); ctx.strokeStyle = f ? 'rgba(255,255,255,.4)' : 'rgba(255,255,255,.55)'; ctx.lineWidth = 1; ctx.setLineDash(f ? [1.5, 5] : []); ctx.stroke(); } ctx.setLineDash([]);
 
   // puntos
-  const rad = clamp(2.6 + Math.sqrt(zk) * .7, 3, 5.500), dot = (c, fill, ring, s = 1) => { if (!front(c)) return; const p = proj(c); ctx.beginPath(); ctx.arc(p[0], p[1], rad * s + 1.8, 0, 7); ctx.fillStyle = ring; ctx.fill(); ctx.beginPath(); ctx.arc(p[0], p[1], rad * s, 0, 7); ctx.fillStyle = fill; ctx.fill(); };
-  if (!reg) D.dots.forEach(c => dot(c, '#FF6B2C', '#FFD2B0', .8));
-  D.origins.forEach(o => dot(o.c, '#0A2540', '#fff', .75)); D.pins.forEach(p => dot(p.c, p.fut ? '#0A2540' : '#FF6B2C', '#fff'));
+  const rad = clamp(1.9 + Math.sqrt(zk) * .5, 2.4, 4), dot = (c, fill, ring, s = 1) => { if (!front(c)) return; const p = proj(c); ctx.beginPath(); ctx.arc(p[0], p[1], rad * s + 1.5, 0, 7); ctx.fillStyle = ring; ctx.fill(); ctx.beginPath(); ctx.arc(p[0], p[1], rad * s, 0, 7); ctx.fillStyle = fill; ctx.fill(); };
+  if (!reg) D.dots.forEach(c => dot(c, '#FF6B2C', 'rgba(255,214,190,.9)', .8));
+  D.origins.forEach(o => dot(o.c, '#0C1828', 'rgba(255,255,255,.85)', .6)); D.pins.forEach(p => p.fut ? dot(p.c, '#0C1828', '#fff', .8) : dot(p.c, '#fff', 'rgba(8,16,28,.55)', .9));
 
   // nombres: se eligen en reposo y durante el gesto solo se mueven
   if (!moving) labels = pickLabels(proj, seen, front, zk, R, rad);
-  ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(4,10,22,.72)';
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.lineWidth = 2.5; ctx.strokeStyle = 'rgba(6,12,22,.5)';
   for (const l of labels) { if (!front(l.c)) continue; const p = proj(l.c); ctx.font = l.font; ctx.fillStyle = l.fill; ctx.strokeText(l.t, p[0], p[1] + l.dy); ctx.fillText(l.t, p[0], p[1] + l.dy); }
 
   if (flight) {                            // el avión recorre la ruta recién guardada
     const x = clamp((ts - flight.t0) / 1700, 0, 1), n = Math.floor(x * 48), r = flight.r, at = i => globe ? place(r.pts[clamp(i, 0, 48)]) : proj(d3.geoInterpolate(r.a, r.b)(clamp(i, 0, 48) / 48));
-    ctx.beginPath(); route(r, n); ctx.strokeStyle = '#FFE2A8'; ctx.lineWidth = 2; ctx.stroke();
+    ctx.beginPath(); route(r, n); ctx.strokeStyle = '#fff'; ctx.lineWidth = 1.6; ctx.stroke();
     const p = at(n), q = at(n + 1), o = n >= 48 ? at(47) : p, e = n >= 48 ? p : q;
     if (x >= 1) flight = null; else { ctx.save(); ctx.translate(p[0] + (q[0] - p[0]) * (x * 48 - n), p[1] + (q[1] - p[1]) * (x * 48 - n)); ctx.rotate(Math.atan2(e[1] - o[1], e[0] - o[0]) + Math.PI / 2); ctx.scale(1.1, 1.1); ctx.translate(-11.5, -12); ctx.fillStyle = '#fff'; ctx.shadowColor = 'rgba(0,0,0,.6)'; ctx.shadowBlur = 6; ctx.fill(PLANE2D); ctx.restore(); }
   }
@@ -360,14 +391,14 @@ let topCities = [];
 function pickLabels(proj, seen, front, zk, R, rad) {
   const boxes = [], out = [];
   const tryAdd = (t, c, size, w, fill, dy) => {
-    if (!front(c)) return; const p = proj(c); if (p[0] < 8 || p[0] > cw - 8 || p[1] < 112 || p[1] > ch - 90) return;
+    if (!front(c)) return; const p = proj(c); if (p[0] < 8 || p[0] > cw - 8 || p[1] < 96 || p[1] > ch - 90) return;
     ctx.font = `${w} ${size}px Plex, system-ui, sans-serif`; const hw = ctx.measureText(t).width / 2 + 5, b = [p[0] - hw, p[1] + dy - size * .7, p[0] + hw, p[1] + dy + size * .7];
     if (boxes.some(o => b[0] < o[2] && b[2] > o[0] && b[1] < o[3] && b[3] > o[1])) return;
     boxes.push(b); out.push({ t, c, dy, fill, font: ctx.font });
   };
   if (zk >= 1.5) D.pins.concat(D.origins).forEach(p => tryAdd(p.name, p.c, 12, 600, '#fff', -rad - 11));
-  if (zk >= 1.9) feats50.filter(f => f.cc && seen(f) && f.r * R > 26).sort((a, b) => b.r - a.r).slice(0, 60).forEach(f => tryAdd(cname(f.cc), f.ctr ||= d3.geoCentroid(mainland(f)), 12, 500, D.visited.has(f.cc) ? '#FFD9BD' : 'rgba(255,255,255,.82)', 0));
-  if (zk >= 5) { const min = zk > 16 ? 6e4 : zk > 9 ? 25e4 : 8e5; let n = 0; for (const c of topCities) { if (c[4] < min || n > 45) break; const ll = [c[3], c[2]]; if (!front(ll)) continue; const k = out.length; tryAdd(c[0], ll, 11, 400, 'rgba(255,255,255,.78)', 0); if (out.length > k) n++; } }
+  if (zk >= 1.9) feats50.filter(f => f.cc && seen(f) && f.r * R > 26).sort((a, b) => b.r - a.r).slice(0, 60).forEach(f => tryAdd(cname(f.cc), f.ctr ||= d3.geoCentroid(mainland(f)), 12, 500, D.visited.has(f.cc) ? '#fff' : 'rgba(255,255,255,.66)', 0));
+  if (zk >= 5) { const min = zk > 16 ? 6e4 : zk > 9 ? 25e4 : 8e5; let n = 0; for (const c of topCities) { if (c[4] < min || n > 45) break; const ll = [c[3], c[2]]; if (!front(ll)) continue; const k = out.length; tryAdd(c[0], ll, 11, 400, 'rgba(255,255,255,.55)', 0); if (out.length > k) n++; } }
   return out;
 }
 function clickAt(x, y) {
@@ -389,12 +420,12 @@ const CONT = [['EU', 'Europa'], ['NA', 'N. y Centroamérica'], ['SA', 'Sudaméri
 function stats() {
   const c = D.visited.size, sov = [...D.visited].filter(cc => cont[cc]?.[2] === '1'), ci = D.pins.filter(p => !p.fut).length, reg = regFeats.length ? nf.format(D.regions.size) : '…';
   const ti = tierOf(c), nxt = TIERS[ti + 1], pct = nxt ? (c - TIERS[ti][0]) / (nxt[0] - TIERS[ti][0]) * 100 : 100, w = sov.length / 195 * 100;
-  const wTxt = w && w < 10 ? w.toFixed(1).replace('.', ',') : Math.round(w), laps = D.km / 40075, kmTxt = D.km >= 1e4 ? Math.round(D.km / 1000) + ' mil' : nf.format(Math.round(D.km));
-  $('#chips').innerHTML = `<span class="pill glass"><b>${c}</b>${c === 1 ? 'país' : 'países'}</span><span class="pill glass"><b>${reg}</b>${D.regions.size === 1 ? 'región' : 'regiones'}</span><span class="pill glass"><b>${kmTxt}</b>km</span>`;
+  const wTxt = w && w < 10 ? w.toFixed(1).replace('.', ',') : Math.round(w), laps = D.km / 40075;
+  const inReg = level === 'region';
+  $('#chips').innerHTML = `<b>${inReg ? reg : c}</b><span>${inReg ? (D.regions.size === 1 ? 'región' : 'regiones') + ` en ${pl(D.regCC.size, 'país', 'países')}` : (c === 1 ? 'país' : 'países') + ` · ${wTxt} % del mundo`}</span>`;
   $('#stats').innerHTML = tab === 'countries'
-    ? `<div class="mtop"><div><small>El mundo</small><div class="tier">${wTxt} %</div></div><div class="miles"><small>Países de 195</small><b>${sov.length}</b></div></div>
-      <div class="conts">${CONT.map(([k, n]) => { const all = Object.values(cont).filter(x => x === k + '1').length || 1, v = sov.filter(cc => cont[cc].startsWith(k)).length; return `<div class="ct${v ? '' : ' z'}"><span>${n}</span><b>${v}<i>/${all}</i></b><div class="tbar"><i style="width:${v / all * 100}%"></i></div></div>`; }).join('')}</div>`
-    : `<div class="mtop"><div><small>Pasajero frecuente</small><div class="tier">${TIERS[ti][1]}</div></div><div class="miles"><small>Kilómetros</small><b>${nf.format(Math.round(D.km))}</b></div></div>
+    ? `<div class="mtop"><div class="tier">${wTxt} %</div><div class="miles">${sov.length} de 195 países</div></div><div class="tbar"><i style="width:${w}%"></i></div>`
+    : `<div class="mtop"><div class="tier">${TIERS[ti][1]}</div><div class="miles">${kmFmt(D.km)}</div></div>
       <div class="tbar"><i style="width:${pct}%"></i></div>
       <div class="tmeta"><span>${nxt ? `${pl(nxt[0] - c, 'país', 'países')} más para ${nxt[1]}` : 'Nivel máximo'}</span><span>${laps >= .1 ? laps.toFixed(1).replace('.', ',') + ' vueltas al mundo' : ''}</span></div>
       <div class="kpis"><div><b>${c}</b><small>Países</small></div><div><b>${reg}</b><small>Regiones</small></div><div><b>${ci}</b><small>Ciudades</small></div><div><b>${D.past.length}</b><small>Viajes</small></div></div>`;
@@ -402,34 +433,31 @@ function stats() {
 
 // ---------- listas ----------
 const PLANE = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${PLANEP}"/></svg>`;
-function bars(id) {
-  let h = 7; for (const c of String(id)) h = (h * 33 + c.charCodeAt(0)) >>> 0;
-  let x = 0, out = ''; while (x < 56) { h = (h * 1103515245 + 12345) >>> 0; const w = 1 + (h >>> 8) % 3; out += `<rect x="${x}" width="${w}" height="26"/>`; x += w + 1 + (h >>> 12) % 2; }
-  return `<svg class="bc" viewBox="0 0 58 26" aria-hidden="true">${out}</svg>`;
-}
-const badge = cc => `<i class="cc">${/^[A-Z]{2}$/.test(cc) ? cc : '··'}</i>`;
 const EMPTY = `<div class="empty">${PLANE}<b>Tu primer viaje</b><p>Añade a dónde fuiste y cuándo. Si no recuerdas el día, basta con el año.</p><button class="btn" data-new>Añadir viaje</button></div>`;
 function renderList() {
   if (tab === 'map') return; const el = $('#list'); openSwipe = null;
   if (tab === 'trips') {
     if (!trips.length) { el.innerHTML = EMPTY; return; }
-    const num = {}; [...trips].sort((a, b) => (tdate(a) || '9').localeCompare(tdate(b) || '9')).forEach((t, i) => num[t.id] = String(i + 1).padStart(3, '0'));
     const fut = trips.filter(isFuture).sort((a, b) => tdate(a).localeCompare(tdate(b))), past = [...D.past].sort((a, b) => !tdate(a) - !tdate(b) || tdate(b).localeCompare(tdate(a)));
     let last = null;
     el.innerHTML = fut.concat(past).map(t => {
       const f = isFuture(t), y = f ? 'Próximos' : tdate(t).slice(0, 4) || 'Sin fecha', head = y !== last ? `<h2 class="year">${y}</h2>` : ''; last = y; const km = tripKm(t);
-      return `${head}<div class="swipe"><button class="del-act" data-del="${esc(t.id)}" tabindex="-1" aria-hidden="true">Eliminar</button><button class="pass${f ? ' fut' : ''}" data-id="${esc(t.id)}"><span class="ribbon"><span>VIAJE ${num[t.id]}${t.round ? ' · IDA Y VUELTA' : ''}</span><span>${badge(t.cc)} ${tdate(t).slice(0, 4) || '—'}</span></span>
+      return `${head}<div class="swipe"><button class="del-act" data-del="${esc(t.id)}" tabindex="-1" aria-hidden="true">Eliminar</button><button class="pass${f ? ' fut' : ''}" data-id="${esc(t.id)}"><span class="ribbon"><span>${esc(cname(t.cc))}</span><span>${t.round ? 'Ida y vuelta' : 'Solo ida'}</span></span>
         <span class="route"><span><span class="code">${t.orig ? code3(t.orig) : '···'}</span><span class="nm">${t.orig ? esc(pname(t.orig)) : 'Añade el origen'}</span></span><span class="flightline">${PLANE}<em>${km != null ? kmFmt(km) : ''}</em></span><span class="r"><span class="code">${code3(t)}</span><span class="nm">${esc(pname(t))}</span></span></span>
         <span class="perf"></span>
-        <span class="stub">${t.from?.length === 4 ? `<span class="w2"><small>Año</small><b>${esc(t.from)}</b></span>` : `<span><small>Salida</small><b>${shortD(t.from)}</b></span><span><small>Regreso</small><b>${shortD(t.to)}</b></span>`}<span><small>Noches</small><b>${nights(t)}</b></span>${bars(t.id)}</span>${t.note ? `<span class="note">${esc(t.note)}</span>` : ''}</button></div>`;
+        <span class="stub">${t.from?.length === 4 ? `<span class="w2"><small>Año</small><b>${esc(t.from)}</b></span>` : `<span><small>Salida</small><b>${shortD(t.from)}</b></span><span><small>Regreso</small><b>${shortD(t.to)}</b></span>`}<span><small>Noches</small><b>${nights(t)}</b></span></span>${t.note ? `<span class="note">${esc(t.note)}</span>` : ''}</button></div>`;
     }).join(''); return;
   }
   const by = {}; [...D.visited].forEach(cc => by[cc] = []); D.past.forEach(t => by[t.cc].push(t));
-  const L = Object.entries(by).sort((a, b) => cname(a[0]).localeCompare(cname(b[0]), 'es'));
-  el.innerHTML = !L.length ? EMPTY : `<h2 class="year">${pl(L.length, 'destino', 'destinos')}</h2><div class="tiles">` + L.map(([cc, ts]) => {
-    const cs = [...new Set(ts.filter(t => t.kind === 'city').map(pname))], rs = manualRegions.filter(r => r.cc === cc).length, ys = ts.map(t => tdate(t).slice(0, 4)).filter(Boolean).sort();
-    return `<button class="tile" data-cc="${esc(cc)}">${badge(cc)}<span class="n">${esc(cname(cc))}</span><span class="s">${cs.length ? esc(cs.join(', ')) : rs ? pl(rs, 'región marcada', 'regiones marcadas') : 'Todo el país'}</span><span class="t">${ts.length ? pl(ts.length, 'viaje', 'viajes') + (ys.length ? ' · ' + (ys[0] === ys.at(-1) ? ys[0] : ys[0] + '–' + ys.at(-1)) : '') : 'Marcado a mano'}</span></button>`;
-  }).join('') + '</div>';
+  if (!D.visited.size) { el.innerHTML = EMPTY; return; }
+  el.innerHTML = [...CONT, ['', 'Otros']].map(([k, n]) => {
+    const L = Object.entries(by).filter(([cc]) => (CONT.some(c => c[0] === cont[cc]?.slice(0, 2)) ? cont[cc].slice(0, 2) : '') === k).sort((a, b) => cname(a[0]).localeCompare(cname(b[0]), 'es')); if (!L.length) return '';
+    const all = Object.values(cont).filter(x => x === k + '1').length, v = L.filter(([cc]) => cont[cc]?.[2] === '1').length;
+    return `<h2 class="year">${n}${k ? `<span>${v} de ${all}</span>` : ''}</h2><div class="rows">` + L.map(([cc, ts]) => {
+      const cs = [...new Set(ts.filter(t => t.kind === 'city').map(pname))], rs = manualRegions.filter(r => r.cc === cc).length, y = ts.map(t => tdate(t).slice(0, 4)).filter(Boolean).sort().at(-1);
+      return `<button class="tile" data-cc="${esc(cc)}"><span class="n">${esc(cname(cc))}</span><span class="t">${y || ''}</span><span class="s">${cs.length ? esc(cs.join(', ')) : ts.length ? pl(ts.length, 'viaje', 'viajes') : rs ? pl(rs, 'región marcada', 'regiones marcadas') : 'Marcado a mano'}</span></button>`;
+    }).join('') + '</div>';
+  }).join('');
 }
 function backupNote() {
   const b = read(BKEY, 0), days = Math.floor((Date.now() - b) / 864e5), ios = /iPhone|iPad/.test(navigator.userAgent) && !navigator.standalone;
@@ -440,10 +468,10 @@ function refresh() { derive(); stats(); renderList(); backupNote(); requestDraw(
 // ---------- tarjeta sobre el mapa ----------
 function setInfo(title, sub, btns) {
   const el = $('#info'); el.innerHTML = title ? `<div class="it"><div><strong>${title}</strong><span>${sub}</span></div><button class="x" aria-label="Cerrar">✕</button></div>` : sub;
-  document.body.classList.toggle('sel', !!title); if (!title) return; el.querySelector('.x').onclick = clearSel;
+  document.body.classList.toggle('sel', !!title); el.hidden = !title && !sub; if (!title) return; el.querySelector('.x').onclick = clearSel;
   const d = document.createElement('div'); d.className = 'btns'; btns.forEach(([l, f, alt]) => { const b = document.createElement('button'); b.className = alt ? 'btn alt' : 'btn'; b.textContent = l; b.onclick = f; d.appendChild(b); }); el.appendChild(d);
 }
-const hint = () => setInfo(null, level === 'region' ? 'Toca una región para marcarla.' : 'Toca un país para marcarlo.');
+const hint = () => setInfo(null, level === 'region' && !D.regions.size ? 'Toca una región para marcarla' : !D.visited.size ? 'Toca un país para marcarlo' : '');
 function clearSel() { selCountry = selRegion = null; hint(); requestDraw(); }
 const addTo = p => ['Añadir viaje', () => openDialog(null, p)];
 const lastOf = ts => { const y = ts.map(t => tdate(t).slice(0, 4)).filter(Boolean).sort().at(-1); return pl(ts.length, 'viaje', 'viajes') + (y ? ` · ${ts.length > 1 ? 'último en ' : ''}${y}` : ''); };
@@ -458,7 +486,7 @@ function pickCountry(cc, fromMap) {
 }
 function toggleCountry(cc) {
   const c0 = D.visited.size, on = !manualCountries.includes(cc); manualCountries = on ? [...manualCountries, cc] : manualCountries.filter(x => x !== cc);
-  write(CKEY, manualCountries); refresh(); pickCountry(cc, true); if (on) cheer(c0);
+  write(CKEY, manualCountries); if (on) fadeT = performance.now(); refresh(); pickCountry(cc, true); if (on) cheer(c0);
 }
 function pickRegion(r) {
   selRegion = r.rid; selCountry = r.cc; requestDraw();
@@ -473,7 +501,7 @@ function toggleRegion(r) {
   write(RKEY, manualRegions); refresh(); pickRegion(r); if (i < 0) cheer(c0);
 }
 function cheer(c0) { const c = D.visited.size; if (c <= c0) return false; toast(tierOf(c) > tierOf(c0) ? `¡Subiste a ${TIERS[tierOf(c)][1]}! Ya son ${c} países` : `País nuevo. Llevas ${c}`); return true; }
-function setLevel(l) { level = l; $('#lv-country').setAttribute('aria-pressed', l === 'country'); $('#lv-region').setAttribute('aria-pressed', l === 'region'); clearSel(); }
+function setLevel(l) { level = l; stats(); $('#lv-country').setAttribute('aria-pressed', l === 'country'); $('#lv-region').setAttribute('aria-pressed', l === 'region'); clearSel(); }
 function showCity(t) {
   selCountry = t.cc; selRegion = null; const c = coordsOf(t); flyTo(c[0], c[1], 1.6); requestDraw(); const k = pkey(t), ts = trips.filter(x => x.kind === 'city' && pkey(x) === k);
   setInfo(esc(pname(t)), esc(cname(t.cc)) + ' · ' + (ts.every(isFuture) ? 'próximo viaje' : lastOf(ts)), [ts.length === 1 ? ['Ver viaje', () => openDialog(ts[0].id)] : ['Añadir otro', () => openDialog(null, place(t))], ts.length === 1 ? ['Añadir otro', () => openDialog(null, place(t)), true] : seeTrips(t.cc)]);
@@ -493,10 +521,10 @@ function recents() { const m = new Map(); [...trips].reverse().forEach(t => [t.o
 function makePicker(qId, resId, chipId, next) {
   const q = $('#' + qId), res = $('#' + resId), chip = $('#' + chipId); let val = null;
   const hide = () => { res.hidden = true; res.innerHTML = ''; };
-  const set = s => { val = s; q.value = ''; hide(); chip.hidden = !s; q.hidden = !!s; if (s) { chip.innerHTML = `<button type="button" class="pick">${badge(s.cc)}<span>${esc(pname(s))}</span></button>`; chip.firstChild.onclick = () => { set(null); q.focus(); }; } preview(); };
+  const set = s => { val = s; q.value = ''; hide(); chip.hidden = !s; q.hidden = !!s; if (s) { chip.innerHTML = `<button type="button" class="pick"><span>${esc(pname(s))}</span></button>`; chip.firstChild.onclick = () => { set(null); q.focus(); }; } preview(); };
   const show = () => {
     const typed = norm(q.value).length > 1, r = typed ? search(q.value) : recents(); if (!r.length && !typed) return hide();
-    res.innerHTML = r.length ? r.map((x, i) => `<li><button type="button" data-i="${i}">${badge(x.cc)}<span>${esc(x.name)}</span><small>${x.kind === 'city' ? esc((x.sub && rname(x.sub) !== x.name ? rname(x.sub) + ', ' : '') + cname(x.cc)) : 'País'}</small></button></li>`).join('') : `<li class="none">${cities.length ? 'Sin resultados. Prueba con la ciudad grande más cercana.' : 'Cargando ciudades…'}</li>`;
+    res.innerHTML = r.length ? r.map((x, i) => `<li><button type="button" data-i="${i}"><span>${esc(x.name)}</span><small>${x.kind === 'city' ? esc((x.sub && rname(x.sub) !== x.name ? rname(x.sub) + ', ' : '') + cname(x.cc)) : 'País'}</small></button></li>`).join('') : `<li class="none">${cities.length ? 'Sin resultados. Prueba con la ciudad grande más cercana.' : 'Cargando ciudades…'}</li>`;
     res.hidden = false; res.onclick = ev => { const b = ev.target.closest('button'); if (!b) return; touched = true; set(r[+b.dataset.i]); next(); };
   };
   q.addEventListener('input', show); q.addEventListener('focus', show);
@@ -519,7 +547,10 @@ function openDialog(id, preset) {
   touched = false; dlg.style.transform = ''; dlg.showModal(); dlg.scrollTop = 0;
   if (!t) { if (!destP.get()) destP.focus(); else if (!origP.get()) origP.focus(); else dlg.focus(); }
 }
-const closeDlg = () => { document.activeElement?.blur(); dlg.close(); kick(); };
+const closeDlg = () => {
+  if (!dlg.open || dlg.classList.contains('out')) return; document.activeElement?.blur(); if (REDUCE) return dlg.close();
+  dlg.classList.add('out'); dlg.style.transform = 'translateY(100%)'; setTimeout(() => { dlg.close(); dlg.classList.remove('out'); dlg.style.transform = ''; kick(); }, 240);
+};
 dlg.addEventListener('close', kick); dlg.addEventListener('input', () => { touched = true; });
 $('#cancel').onclick = closeDlg;
 $('#del').onclick = () => { const id = editingId; closeDlg(); deleteTrip(id); };
@@ -586,7 +617,7 @@ const scrolls = {}, themeC = $('meta[name=theme-color]');
 function setTab(t) {
   const p = $('#panel'); if (t === tab) { p.scrollTo({ top: 0, behavior: REDUCE ? 'auto' : 'smooth' }); return; } scrolls[tab] = p.scrollTop; tab = t;
   document.querySelectorAll('.tabbar button').forEach(b => b.dataset.tab === t ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current'));
-  document.body.classList.toggle('onmap', t === 'map'); themeC.content = t === 'map' ? '#05080F' : '#0A2540'; p.hidden = t === 'map';
+  document.body.classList.toggle('onmap', t === 'map'); themeC.content = t === 'map' ? '#05080F' : getComputedStyle(document.documentElement).getPropertyValue('--bg').trim(); p.hidden = t === 'map';
   if (t === 'map') { if (zoomB) requestDraw(); return; }
   $('#ptitle').textContent = t === 'trips' ? 'Mis vuelos' : 'Destinos'; stats(); renderList(); p.scrollTop = scrolls[t] || 0;
 }
@@ -623,7 +654,7 @@ const get = u => fetch(`data/${u}?${V}`).then(r => { if (!r.ok) throw new Error(
   stats(); const later = ['countries.json', 'cities.json', 'admin1.json'].map(u => { const p = get(u); p.catch(() => {}); return p; });
   try {
     const [i, c, t110] = await Promise.all(['iso.json', 'continents.json', 'countries110.json'].map(get)); iso = i; cont = c;
-    feats110 = toFeats(t110); lines110 = toLines(t110); countryList = [...new Set([...Object.values(iso), 'XK'])].map(cc => ({ cc, name: cname(cc), key: norm(cname(cc)) }));
+    feats110 = toFeats(t110); ice = toIce(t110); lines110 = toLines(t110); countryList = [...new Set([...Object.values(iso), 'XK'])].map(cc => ({ cc, name: cname(cc), key: norm(cname(cc)) }));
     initMap(); refresh(); hint();
   } catch (e) { console.error(e); $('#info').textContent = 'No se pudo cargar el mapa. Revisa la conexión y vuelve a abrir la app.'; return; }
   const step = () => new Promise(r => setTimeout(r, 30));
