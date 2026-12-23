@@ -97,16 +97,23 @@ let ice = [];
 const toIce = topo => topojson.feature(topo, topo.objects.countries).features.filter(f => f.properties.name === 'Antarctica').map(f => bound(f, f.geometry.coordinates));
 const toFeats = topo => topojson.feature(topo, topo.objects.countries).features.filter(f => f.properties.name !== 'Antarctica').map(f => { f.cc = f.properties.name === 'Kosovo' ? 'XK' : iso[String(f.id).padStart(3, '0')]; return bound(f, f.geometry.coordinates); });
 const toLines = topo => topojson.mesh(topo, topo.objects.countries, (a, b) => a !== b).coordinates.map(c => bound({ type: 'LineString', coordinates: c }, c));
+const regOld = new Map();
+function upgradeRegions() {                // marcas hechas por provincia → su región
+  if (!regOld.size || !manualRegions.some(r => regOld.has(r.rid))) return; const m = new Map();
+  manualRegions.forEach(r => { const f = regById.get(regOld.get(r.rid)) || regById.get(r.rid); const x = f ? { rid: f.rid, name: f.properties.name, cc: f.cc } : r; m.set(x.rid, x); });
+  manualRegions = [...m.values()]; write(RKEY, manualRegions);
+}
 function buildRegions(topo) {
   const o = Object.values(topo.objects)[0], own = new Map();
   regFeats = topojson.feature(topo, o).features;
   regFeats.forEach(f => {
     const p = f.properties; f.cc = p.iso_a2 && p.iso_a2 !== '-1' ? p.iso_a2 : null; f.rid = (p.iso_3166_2 && p.iso_3166_2[0] !== '-') ? p.iso_3166_2 : f.cc + ':' + p.name;
     if (!f.geometry) { f.r = 0; f.v = [0, 0, 0]; f.c = [0, 0]; return; }
-    bound(f, f.geometry.coordinates); regById.set(f.rid, f); if (f.cc) (regByCC[f.cc] ||= []).push(f);
+    bound(f, f.geometry.coordinates); regById.set(f.rid, f); (p.old || []).forEach(o => regOld.set(o, f.rid)); if (f.cc) (regByCC[f.cc] ||= []).push(f);
   });
   o.geometries.forEach((g, i) => (function walk(a) { if (typeof a === 'number') { const k = a < 0 ? ~a : a, e = own.get(k); if (e) e.n++; else own.set(k, { n: 1, cc: regFeats[i].cc }); } else a && a.forEach(walk); })(g.arcs));
   own.forEach((e, k) => { if (e.n > 1 && e.cc) { const g = topojson.feature(topo, { type: 'LineString', arcs: [k] }).geometry; g.cc = e.cc; regLines.push(bound(g, g.coordinates)); } });
+  upgradeRegions();
 }
 const near = (f, ll) => d3.geoDistance(f.c, ll) <= f.r + .002;
 const regionCache = new Map();
@@ -490,10 +497,10 @@ function toggleCountry(cc) {
 }
 function pickRegion(r) {
   selRegion = r.rid; selCountry = r.cc; requestDraw();
-  const man = manualRegions.some(m => m.rid === r.rid), on = D.regions.has(r.rid), t = esc(rname(r)), s = esc(cname(r.cc)), add = addTo({ kind: 'country', cc: r.cc });
-  if (man) setInfo(t, s + ' · marcada a mano', [add, ['Quitar marca', () => toggleRegion(r), true]]);
-  else if (on) setInfo(t, s + ' · visitada en tus viajes', [add, seeTrips(r.cc)]);
-  else setInfo(t, s + ' · sin visitar', [['Ya estuve', () => toggleRegion(r)], [...add, true]]);
+  const man = manualRegions.some(m => m.rid === r.rid), on = D.regions.has(r.rid), t = esc(rname(r)), n = regByCC[r.cc].filter(f => D.regions.has(f.rid)).length, s = `${esc(cname(r.cc))} · ${n} de ${pl(regByCC[r.cc].length, 'región', 'regiones')}`, add = addTo({ kind: 'country', cc: r.cc });
+  if (man) setInfo(t, s, [add, ['Quitar marca', () => toggleRegion(r), true]]);
+  else if (on) setInfo(t, s, [add, seeTrips(r.cc)]);
+  else setInfo(t, s, [['Ya estuve', () => toggleRegion(r)], [...add, true]]);
 }
 function toggleRegion(r) {
   const c0 = D.visited.size, i = manualRegions.findIndex(m => m.rid === r.rid);
@@ -644,7 +651,7 @@ $('#file').onchange = async e => {
     trips = trips.concat(add); const hr = new Set(manualRegions.map(r => r.rid));
     (Array.isArray(d.regions) ? d.regions : []).forEach(r => { if (r && typeof r.rid === 'string' && okCC(r.cc) && !hr.has(r.rid)) manualRegions.push({ rid: r.rid, name: String(r.name || ''), cc: r.cc }); });
     manualCountries = [...new Set([...manualCountries, ...(Array.isArray(d.countries) ? d.countries.filter(okCC) : [])])];
-    if (save() && write(RKEY, manualRegions) && write(CKEY, manualCountries)) { if (!read(HOME, null) && cleanP(d.home)) write(HOME, cleanP(d.home)); refresh(); toast(add.length ? `${pl(add.length, 'viaje importado', 'viajes importados')}` : 'Copia leída: no había viajes nuevos'); }
+    upgradeRegions(); if (save() && write(RKEY, manualRegions) && write(CKEY, manualCountries)) { if (!read(HOME, null) && cleanP(d.home)) write(HOME, cleanP(d.home)); refresh(); toast(add.length ? `${pl(add.length, 'viaje importado', 'viajes importados')}` : 'Copia leída: no había viajes nuevos'); }
   } catch (err) { toast('Ese archivo no es una copia de Here'); }
 };
 

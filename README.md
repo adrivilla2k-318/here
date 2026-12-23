@@ -20,3 +20,4 @@ Subir `V` en `sw.js` y los `?v=` de `index.html` al mismo número. Si no coincid
 - Ciudades: GeoNames (CC BY 4.0), modificado. Aeropuertos: OurAirports (dominio público).
 - Continentes y países soberanos: mledoze/countries (ODbL).
 - Tipografía: IBM Plex (SIL OFL). Librerías: D3 y topojson-client (ISC).
+- Regiones: primer nivel de gobierno de cada país. Las provincias de Natural Earth se unieron en su región (Italia, España, Francia, Reino Unido y otros 15 países).

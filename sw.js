@@ -1,5 +1,5 @@
 // Al publicar una versión nueva: subir V aquí y los ?v= de index.html (app.js los hereda).
-const V = '11', C = 'here-v' + V, q = '?v=' + V;
+const V = '12', C = 'here-v' + V, q = '?v=' + V;
 const F = ['./', 'manifest.json', 'icon.svg', 'icon-180.png',
   ...['style.css', 'app.js', 'lib/d3.min.js', 'lib/topojson-client.min.js',
     'data/iso.json', 'data/continents.json', 'data/countries110.json', 'data/countries.json', 'data/cities.json', 'data/admin1.json',
